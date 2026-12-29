@@ -1,6 +1,6 @@
 // Computer players. They judge a position by the best expedition they can see from it,
 // using only what a person at the table could see (never other hands or hidden tiles).
-import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, freeStart } from './game.js';
+import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, canMarchAgain, freeStart } from './game.js';
 import { nextFloat } from './rng.js';
 
 export const WEIGHTS = {
@@ -205,7 +205,29 @@ function techValue(st, p, c, W, late) {
   return v;
 }
 
+/** With several crew allowed in one turn, do at once what would have been the next turns' choice anyway. */
 export function chooseAction(st, rng, weights) {
+  const a = choose(st, rng, weights), p = st.players[st.pending.player];
+  if (!st.S.manyCrew) return a;
+  if (a.type === 'stop' && canMarchAgain(st, p)) {
+    const was = st.pending; st.pending = { player: p.id, kind: 'turn' };
+    const next = choose(st, rng, weights); st.pending = was;
+    return next.type === 'place' && next.spot === 'march' ? { type: 'again' } : a;
+  }
+  if (a.type === 'place' && (a.spot === 'oddjobs' || a.spot === 'camp')) {
+    const keep = [p.free, p.money, p.supplies]; let crew = 1;
+    for (;;) {
+      p.free--; if (a.spot === 'oddjobs') p.money += st.S.oddJobs; else p.supplies = Math.min(shipCap(st, p), p.supplies + campFor(st, p));
+      const n = p.free > 0 ? choose(st, rng, weights) : null;
+      if (n?.type !== 'place' || n.spot !== a.spot) break;
+      crew++;
+    }
+    [p.free, p.money, p.supplies] = keep;
+    return { ...a, crew };
+  }
+  return a;
+}
+function choose(st, rng, weights) {
   const p = st.players[st.pending.player];
   const W = weights ?? weightsFor(p.lean);
   const jitter = () => (nextFloat(rng) - 0.5) * 0.5;

@@ -288,12 +288,14 @@ function place(st, p, a) {
     if (!canResearch(p, c)) no(`You need science ${c.level}.`);
     if (!siteFits(c, p.trip.dest, p.trip.at)) no('You can’t play that card here.');
   }
-  takeCrew(st, p, a.spot);
+  const crew = a.crew ?? 1;
+  if (crew !== 1 && (!S.manyCrew || !['oddjobs', 'camp'].includes(a.spot) || !Number.isInteger(crew) || crew < 1 || crew > p.free)) no('You can’t send that many crew.');
+  for (let i = 0; i < crew; i++) takeCrew(st, p, a.spot);
   const t = p.trip;
   const m = t && st.maps[t.dest];
   switch (a.spot) {
     case 'sponsors': { const n = sponsorPay(st, p); p.money += n; log(st, p.id, `raises ${n} money from sponsors.`); break; }
-    case 'oddjobs': p.money += S.oddJobs; log(st, p.id, `does odd jobs for ${S.oddJobs} money.`); break;
+    case 'oddjobs': p.money += crew * S.oddJobs; log(st, p.id, `does odd jobs for ${crew * S.oddJobs} money.`); break;
     case 'supplies': p.money -= a.n * S.supplyPrice; supply(st, p, a.n); log(st, p.id, `buys ${a.n} ${a.n === 1 ? 'supply' : 'supplies'}.`); break;
     case 'techMarket': case 'sciMarket': {
       const D = st[deck];
@@ -349,7 +351,7 @@ function place(st, p, a) {
       log(st, p.id, `builds a depot at ${placeName(t.dest, t.at)}${got ? ` and takes ${got} supplies` : ''}.`);
       break;
     }
-    case 'camp': { const n = supply(st, p, campGain(st, p)), f = count(p, 'theatre-on-the-ice'); if (f) fame(p, f, 'other'); log(st, p.id, `makes camp for ${n} ${n === 1 ? 'supply' : 'supplies'}${f ? ` and ${f} fame` : ''}.`); break; }
+    case 'camp': { const n = supply(st, p, crew * campGain(st, p)), f = crew * count(p, 'theatre-on-the-ice'); if (f) fame(p, f, 'other'); log(st, p.id, `makes camp for ${n} ${n === 1 ? 'supply' : 'supplies'}${f ? ` and ${f} fame` : ''}.`); break; }
   }
   endTurn(st);
 }
@@ -369,8 +371,17 @@ function cashPhotos(st, p, ph, verb) {
   log(st, p.id, `${verb} on ${Object.keys(ph).length} photograph${Object.keys(ph).length === 1 ? '' : 's'} for ${[f && `${f} fame`, m && `${m} money`].filter(Boolean).join(' and ')}.`, 'big');
 }
 
+/** Can another crew member march on in the same turn? Not once this turn has uncovered new terrain. */
+export const canMarchAgain = (st, p) => st.S.manyCrew > 0 && st.pending.kind === 'march' && !st.pending.facing && !st.pending.drift && st.pending.moved > 0 && (st.S.manyCrew === 2 || !st.pending.found) && p.free > 0;
 function marching(st, p, a) {
   const P = st.pending, t = p.trip, m = st.maps[t.dest];
+  if (a.type === 'again') {
+    if (!canMarchAgain(st, p)) no('You can’t send another crew member now.');
+    log(st, p.id, `marches to ${placeName(t.dest, t.at)}, and sends another crew member.`);
+    takeCrew(st, p, 'march');
+    st.pending = { player: p.id, kind: 'march', left: st.S.marchByNavigation[p.skills.navigation] + marchExtra(p), freeSteps: 0, facing: null, moved: 0, from: t.at, peek: has(p, 'observation-balloon'), found: P.found };
+    return;
+  }
   if (a.type === 'stop') { if (!P.moved) log(st, p.id, 'stays put.'); return finishMarch(st, p); }
   if (a.type === 'sledge') {
     const ref = a.card ?? held(p, SLEDGES)[0], i = p.tech.indexOf(ref), n = i >= 0 && SLEDGES[card(ref).id];
@@ -382,7 +393,7 @@ function marching(st, p, a) {
   }
   if (a.type === 'peek') {
     if (!P.peek || P.moved || !NEXT[t.dest][t.at].includes(a.node) || !m.tiles[a.node] || m.shown[a.node]) no('You can’t look there.');
-    P.peek = false; m.shown[a.node] = true;
+    P.peek = false; m.shown[a.node] = true; P.found = true;
     return log(st, p.id, `looks ahead from the balloon: ${TERRAIN[m.tiles[a.node]].toLowerCase()} at ${placeName(t.dest, a.node)}.`);
   }
   if (a.type !== 'step') no('Finish your March first.');
@@ -390,7 +401,7 @@ function marching(st, p, a) {
   if (P.left < 1) no('You have no spaces left in this March.');
   let c = stepCost(st, p, a.to);
   if (c.hidden) {
-    m.shown[a.to] = true;
+    m.shown[a.to] = true; P.found = true;
     const tile = m.tiles[a.to];
     log(st, p.id, `uncovers ${TERRAIN[tile].toLowerCase()} at ${placeName(t.dest, a.to)}.`);
     c = stepCost(st, p, a.to);

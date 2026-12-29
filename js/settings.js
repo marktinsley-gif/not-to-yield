@@ -53,6 +53,7 @@ export const DEFAULTS = {
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
   // The level gained for beating your personal best
   bestLevels: 1,
+  manyCrew: 0, // 1: several crew in one turn on Odd jobs and Make camp, and on March over terrain already face up; 2: on any March (for comparison only)
 };
 
 /** What the Numbers screen shows: [heading, [[path, label], ...]]. */
