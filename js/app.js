@@ -1,0 +1,628 @@
+// The screens. All rules live in game.js; this file only shows a state and offers legal actions.
+import * as G from './game.js';
+import { chooseAction, LEANS } from './bot.js';
+import { createRng, randomSeed } from './rng.js';
+import { GAME_NAME, GAME_SUBTITLE, DEFAULTS, EDITABLE, freshSettings, getPath, setPath } from './settings.js';
+import { icon, meeple, PLAYER, TILE } from './icons.js';
+import { CARDS } from './cards.js';
+import { mapSvg, tileSvg } from './map.js';
+import * as X from './extras.js';
+import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
+import { installUpdates } from './update.js';
+
+const { MAPS, DESTS, SKILLS, FIELDS, card, placeName } = G;
+const KEY = 'not-to-yield-game', NKEY = 'not-to-yield-numbers', PKEY = 'not-to-yield-prefs', HKEY = 'not-to-yield-hosted';
+const flag = { get: () => { try { return sessionStorage.getItem('not-to-yield-online'); } catch { return null; } }, set: (v) => { try { v ? sessionStorage.setItem('not-to-yield-online', v) : sessionStorage.removeItem('not-to-yield-online'); } catch { /* the start page still offers the table */ } } };
+const EXPLORERS = ['Amundsen', 'Scott', 'Nansen', 'Henson', 'Shackleton', 'Boyd'];
+const COLORS = ['red', 'blue', 'black', 'white'];
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const pl = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* no storage here */ } }, del(k) { try { localStorage.removeItem(k); } catch { /* no storage here */ } } };
+
+let st = null, me = 0, undo = [], notes = [], botRng = null, timer = null, ended = false;
+let net = null; // online: { role: 'host', table, friends: [{ name, kind, text }] } or { role: 'guest', room, code, ... }
+let prefs = { speed: 'normal', who: 'Amundsen', close: true, sound: true, name: '', ...store.get(PKEY) };
+let numbers = store.get(NKEY) ?? {};
+let view = 'act', tab = 'south', picked = null, heard = null, wasMine = false;
+const SPEED = { slow: 1500, normal: 650, instant: 0 };
+
+const settings = () => { const S = freshSettings(); for (const [k, v] of Object.entries(numbers)) if (getPath(S, k) !== undefined) setPath(S, k, v); return S; };
+const mine = () => st.players[me];
+const guest = () => net?.role === 'guest', host = () => net?.role === 'host';
+const myTurn = () => !st.over && st.pending.player === me && !(guest() && (net.waiting || !net.room?.up()));
+const seatOf = (i) => (host() ? net.table.seats[i] : guest() ? net.seats[i] : null);
+const auto = (i) => (host() ? seatOf(i).kind === 'bot' || seatOf(i).away : guest() ? false : i !== me);
+const listen = (list) => list.filter((l) => !/^uncovers/.test(l.t));
+const snapshot = () => (st && !net ? { st, me, notes, undo: undo.slice(-6) } : null);
+function save() {
+  if (guest()) return;
+  if (host()) return net.table.started && st?.over ? store.del(HKEY) : store.set(HKEY, { at: Date.now(), table: net.table.save(), st: net.table.started ? st : null, notes, friends: net.friends });
+  store.set(KEY, snapshot());
+}
+
+setTimeout(() => CARDS.forEach((c) => { new Image().src = `img/cards/${c.art}`; }), 400); // so an enlarged card shows its picture at once
+
+// ---------- start screen ----------
+const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${n}</button>`).join('')}</div>`;
+const nameBox = () => `<label class="name">Your name<input id="name" value="${esc(prefs.name)}" maxlength="16" autocomplete="off" data-keep></label>`;
+const intro = '<p class="lead">Lead a polar expedition. Raise money and buy gear at home, sail for the North Pole, the South Pole or the Northwest Passage, and get as far as your crew and supplies allow. The most fame wins.</p>';
+const CREDITS = 'A playtest version. All explorers play the same way for now, and the numbers are first guesses. Most card pictures were made with AI. The ones worked up from expedition photographs carry a credit on the enlarged card. Map relief: Copernicus WorldDEM-90, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA. Coastlines: Natural Earth.';
+const page = (body) => { document.body.dataset.screen = 'start'; document.title = GAME_NAME; $('#app').innerHTML = `<div class="start"><header><h1>${GAME_NAME}</h1><p>${GAME_SUBTITLE}</p></header><div class="setup">${body}</div></div>`; };
+const openHosted = () => { const h = store.get(HKEY); return h?.table?.code && Date.now() - h.at < 86400000 ? h : null; };
+function startScreen(problem = '') {
+  clearTimeout(timer); st = null; X.stopTour(); X.keepAwake(false);
+  const code = normalCode(new URLSearchParams(location.search).get('table')), saved = store.get(KEY), hosted = openHosted(), online = canPlayOnline(), changed = Object.keys(numbers).length;
+  const warn = problem ? `<p class="warn" role="alert">${problem}</p>` : '';
+  if (code && online && hosted?.table.code !== code) return page(`${warn}<h2>You’re invited to play</h2>${intro}
+  ${nameBox()}<h3>Choose your explorer</h3>${whoPick()}<div class="row"><button class="btn main big-btn" data-act="joinlink" data-v="${code}">Join the table</button><button class="btn" data-act="help">How to play</button><button class="btn" data-act="notable">Go to the start page</button></div><small>${CREDITS}</small>`);
+  page(`${warn}${hosted && online ? `<div class="notice"><span>${hosted.st ? 'Your online game isn’t finished.' : 'Your table is still open.'} Table <b>${hosted.table.code}</b></span><button class="btn main" data-act="reopen">${hosted.st ? 'Carry on with it' : 'Go back to it'}</button></div>` : ''}
+  ${intro}<h2>Choose your explorer</h2>${whoPick()}
+  <div class="modes"><section><h3>Play with friends</h3>${online ? `<p>Each of you plays on your own phone or computer. The computer plays any empty seats.</p>${nameBox()}<button class="btn main" data-act="host">Host a table</button><div class="join"><label class="name">Or join with a table code<input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="btn" data-act="joincode">Join</button></div>` : '<p>Online play isn’t available in this view.</p>'}</section>
+  <section><h3>Play against the computer</h3><p>You against three computer players.</p><button class="btn main" data-act="new">Start a new game</button>${saved?.st ? '<button class="btn" data-act="continue">Carry on with your last game</button>' : ''}</section></div>
+  <div class="row"><button class="btn" data-act="help">How to play</button><button class="btn" data-act="past">Past games</button>${X.installed() ? '' : '<button class="btn" data-act="install">Install as an app</button>'}<button class="btn" data-act="numbers">Change the numbers${changed ? ` (${changed} changed)` : ''}</button></div>
+  <small>${CREDITS}</small>`);
+}
+
+// ---------- online tables ----------
+const seatIcon = ['red', 'blue', 'black', 'white'];
+const seatRow = (s, i, mine, tools) => `<li>${meeple(seatIcon[i], 30)}<span><b>${s.kind === 'bot' ? 'Computer player' : s.kind === 'empty' ? 'Nobody' : esc(s.name)}${mine ? ' (you)' : ''}</b><small>${s.kind === 'bot' ? 'A friend can take this seat' : s.kind === 'empty' ? 'Left out, unless a friend joins' : `${s.who}${s.kind === 'host' ? ', hosting' : ''}`}</small></span>${tools && (s.kind === 'bot' || s.kind === 'empty') ? `<button class="btn small" data-act="seat" data-v="${i}">${s.kind === 'bot' ? 'Leave empty' : 'Add computer'}</button>` : ''}</li>`;
+const LENGTHS = [[0, 'Full game'], [90, '90 turns each'], [45, '45 turns each']];
+const lengthText = (n) => (n ? `The game ends after ${n} turns each.` : 'The game ends when one player has reached all three goals. In tests between computer players that took about 170 turns each, so allow several hours.');
+function lobby() {
+  clearTimeout(timer); st = null; X.keepAwake(true);
+  const t = host() ? net.table : null, seats = t ? t.seats : net.seats, code = t ? t.code : net.code, up = t ? t.room?.up() : net.room?.up();
+  const typing = document.activeElement?.id === 'name';
+  if (typing) return;
+  if (t && !t.room) return page(`<h2>${net.reopening ? 'Reopening your table' : 'Opening your table'}…</h2><p>${net.reopening ? 'This can take a minute or so. Friends who keep the game open come back to their seats by themselves.' : 'Connecting.'}</p><div class="row"><button class="btn" data-act="quit">Go to the start page</button></div>`);
+  if (!t && !seats) return page(`<h2>${net.full ? 'This table is full' : net.old ? 'A different version' : net.closedByHost ? 'The table has closed' : up ? 'Taking your seat…' : 'Looking for the table…'}</h2><p>${net.full ? (net.started ? 'The game has started and every seat is taken.' : 'All four seats are taken.') : net.old ? 'You and the host have different versions of the game. Both reload the page, then try again.' : net.closedByHost ? 'The host has closed it. If they open it again, the same link brings you back.' : `Table ${code}. If this takes more than a few seconds, check that the host has the table open on their screen.`}</p><div class="row"><button class="btn" data-act="quit">Go to the start page</button></div>`);
+  const you = t ? 0 : net.you, players = seats.filter((s) => s.kind !== 'empty').length;
+  page(`<h2>${t ? 'Your table is open' : `You’re at ${esc(seats[0].name)}’s table`}</h2>${t ? `<p>Send your friends the invitation. The link brings them straight here.</p><div class="codebox"><span>Table code</span><b class="code">${code}</b></div><div class="row"><button class="btn main" data-act="invite">Send the invitation</button><button class="btn" data-act="copylink">Copy the link</button></div>` : '<p>The game starts when the host is ready. Keep this page open.</p>'}
+  ${up ? '' : '<p class="warn">Reconnecting…</p>'}<ul class="seats">${seats.map((s, i) => seatRow(s, i, i === you, !!t)).join('')}</ul>
+  ${t ? `<h3>Length</h3>${seg('length', 0, LENGTHS, t.length)}<p>${lengthText(t.length)} You can also end a game early from the menu.</p>` : `<p>${lengthText(net.length)}</p>`}
+  <div class="row">${t ? `<button class="btn main big-btn" data-act="deal" ${players < 2 ? 'disabled' : ''}>Start the game</button>` : ''}<button class="btn" data-act="help">How to play</button><button class="btn" data-act="quit">${t ? 'Close the table' : 'Leave the table'}</button></div>`);
+}
+const hostHooks = {
+  explorers: EXPLORERS,
+  change(seats) { if (!host()) return; if (seats) { save(); publish(); } if (net.table.started && st) { render(); tick(); } else lobby(); },
+  message(i, m) {
+    if (!host()) return;
+    const t = net.table, s = t.seats[i];
+    if (m.t === 'note' || m.t === 'feedback') { net.friends.push({ gid: t.gid, kind: m.t, name: s.name, text: String(m.text ?? '').slice(0, 5000), turn: Number(m.turn) || 0, where: String(m.where ?? '').slice(0, 60) }); keepResult(); save(); return; }
+    if (!t.started || !st || st.over && m.t !== 'sync') return publish();
+    if (m.g !== t.gid || m.n !== t.n) return publish(); // sent before they saw the latest move
+    if (m.t === 'undo') { if (canUndo(i)) undoOnline(i); else publish(); return; }
+    const a = m.t === 'act' ? cleanAction(m.a) : null;
+    if (!a || st.pending.player !== i) return publish();
+    try { play(i, a); } catch (e) { if (!(e instanceof G.IllegalAction)) console.warn(e); t.send(i, { t: 'no', why: e instanceof G.IllegalAction ? e.message : 'That move didn’t work.' }); publish(); }
+  },
+};
+const publish = () => net.table.publish(net.table.started ? st : null, canUndo);
+async function openTable(table, reopening) {
+  net = { role: 'host', table, friends: net?.friends ?? [], reopening };
+  flag.set('host'); X.markTable(null); lobby(); scrollTo(0, 0);
+  const until = Date.now() + (reopening ? 100000 : 0);
+  for (;;) {
+    try { await table.open(); break; } catch (e) {
+      if (net?.table !== table) return;
+      // If the page closed suddenly, the connection server can hold on to the old code for about a minute.
+      if (e.code !== 'taken' || Date.now() > until) { net = null; flag.set(null); return startScreen('The connection server couldn’t be reached. Check your connection and that the game isn’t open in another tab, then try again.'); }
+      await new Promise((r) => setTimeout(r, 3000));
+      if (net?.table !== table) return;
+    }
+  }
+  if (net?.table !== table) return;
+  save();
+  if (!table.started) lobby();
+  return true;
+}
+function hostTable() { if (!takeName()) return; net = null; notes = []; openTable(HostTable.fresh(makeCode(), { name: prefs.name, who: prefs.who }, hostHooks), false); }
+async function reopenTable() {
+  const h = openHosted(); if (!h) return startScreen();
+  net = { friends: h.friends ?? [] };
+  const table = HostTable.restore(h.table, hostHooks);
+  if (await openTable(table, true) && h.st) { st = h.st; me = 0; notes = h.notes ?? []; undo = []; ended = st.over; X.keepAwake(true); begin(); publish(); }
+}
+function deal() {
+  const t = net.table, seed = randomSeed(), leans = Object.keys(LEANS), free = EXPLORERS.filter((n) => !t.seats.some((s) => s.who === n));
+  t.seats = t.seats.filter((s) => s.kind !== 'empty');
+  t.seats.forEach((s, i) => { if (s.kind === 'bot') { s.who = free.splice(Math.floor(Math.random() * free.length), 1)[0]; s.name = t.freeName(s.who, i); s.lean = leans[(seed + i) % leans.length]; } });
+  st = G.createGame({ seed, players: t.seats.map((s, i) => ({ name: s.name, who: s.who, color: COLORS[i], bot: s.kind === 'bot', lean: s.lean })), settings: { ...settings(), turnLimit: t.length } });
+  t.started = true; t.gid = randomId(); t.n = 0; st.id = t.gid;
+  me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
+  save(); publish(); begin();
+}
+/** Back to the lobby with the same friends, for another game. */
+function rematch() {
+  close();
+  const t = net.table; t.started = false; t.gid = null;
+  t.seats = t.seats.map((s, i) => (s.kind === 'host' || s.id ? { ...s, away: false } : { kind: 'bot', name: '', who: null, lean: null, id: null, tok: null, away: false, n: i }));
+  while (t.seats.length < 4) t.seats.push({ kind: 'bot', name: '', who: null, lean: null, id: null, tok: null, away: false, n: t.seats.length });
+  st = null; save(); publish(); lobby();
+}
+const tokenFor = (code) => { const k = `not-to-yield-seat-${code}`; const old = store.get(k); if (old) return old; const tok = randomId(); store.set(k, tok); return tok; };
+async function joinTable(code) {
+  if (!takeName()) return;
+  X.markTable(code); flag.set(code);
+  const mineNet = net = { role: 'guest', code, room: null, seats: null, you: null, gid: null, n: -1, waiting: false, length: 0 };
+  notes = []; lobby(); scrollTo(0, 0);
+  const hello = () => mineNet.room.send({ t: 'hello', v: PROTOCOL, tok: tokenFor(code), name: prefs.name, who: prefs.who });
+  try {
+    const room = await joinRoom(code, {
+      open: () => { mineNet.waiting = false; if (mineNet.room) hello(); },
+      data: (m) => { if (net === mineNet) fromHost(m); },
+      status: () => { if (net !== mineNet) return; if (st) { render(); if (D && !myTurn()) close(); } else lobby(); },
+    });
+    if (net !== mineNet) return room.close();
+    mineNet.room = room; if (room.up()) hello();
+  } catch { if (net === mineNet) { net = null; flag.set(null); startScreen('The connection server couldn’t be reached. Check your connection, then try again.'); } }
+}
+function fromHost(m) {
+  if (m.t === 'old' || m.t === 'full' || m.t === 'closed') {
+    if (m.t === 'closed' && st?.over) return;
+    Object.assign(net, { old: m.t === 'old', full: m.t === 'full', closedByHost: m.t === 'closed', started: !!m.started, seats: null }); flag.set(null); st = null; close(); net.room.close(); return lobby();
+  }
+  if (m.t === 'no') { net.waiting = false; return toast(String(m.why).slice(0, 200)); }
+  if (m.t === 'lobby') { Object.assign(net, { seats: m.seats, you: m.you, length: m.length, gid: null, n: -1, waiting: false }); return lobby(); }
+  if (m.t !== 'game' || !m.st?.players) return;
+  const fresh = m.g !== net.gid, before = fresh ? null : st, moved = m.n !== net.n;
+  Object.assign(net, { seats: m.seats, you: m.you, gid: m.g, n: m.n, back: m.back, waiting: false });
+  st = m.st; me = m.you;
+  if (fresh) { undo = []; notes = []; ended = st.over; view = 'act'; tab = 'south'; picked = null; heard = null; close(); X.keepAwake(true); begin(); return; }
+  if (moved && before) follow(before);
+  if (D && (!myTurn() || (moved && before?.pending.player !== me))) close();
+  after(moved);
+}
+function quit() {
+  const n = net; close(); net = null; flag.set(null); X.markTable(null); st = null;
+  if (n?.role === 'host') { n.table.close(); if (!n.table.started) store.del(HKEY); }
+  if (n?.role === 'guest') { n.room?.send({ t: 'bye' }); setTimeout(() => n.room?.close(), 300); }
+  startScreen();
+}
+window.addEventListener('pagehide', () => { if (guest()) net.room?.send({ t: 'bye' }); }); // so the others needn't wait a minute to notice
+function takeName() {
+  const el = $('#name'), n = cleanName(el ? el.value : prefs.name);
+  if (!n) { el?.focus(); if (el) { el.setCustomValidity('Enter your name first.'); el.reportValidity(); el.addEventListener('input', () => el.setCustomValidity(''), { once: true }); } return false; }
+  prefs.name = n; store.set(PKEY, prefs); return true;
+}
+/** Online, a move can be taken back until somebody else has moved, unless it showed anybody something new. */
+function canUndo(i) { return host() ? undo.at(-1)?.by === i : false; }
+function undoOnline(i) { const u = undo.pop(), n = st.logN; st = u.st; st.logN = n + 1; st.log.push({ p: i, t: 'takes back a move.', k: '', n: st.turnNo }); net.table.n++; ended = false; picked = null; if (D && !myTurn()) close(); after(); }
+/** One move, by anyone, on the device that runs the game. */
+function play(i, a) {
+  const before = st;
+  let next = G.applyAction(st, { ...a, player: i });
+  const P = next.pending, q = next.players[i];
+  // A March with nothing left to spend on it finishes by itself.
+  if (P.kind === 'march' && P.player === i && !P.facing && P.left < 1 && !q.hand.some((r) => card(r).spend === 'push') && !G.has(q, 'motor-sledge')) next = G.applyAction(next, { type: 'stop' });
+  st = next;
+  if (host()) { net.table.n++; if (undo.at(-1)?.by !== i || revealed(before, st)) undo = []; if (!revealed(before, st)) undo.push({ st: before, by: i }); }
+  else { undo.push(before); if (undo.length > 12) undo.shift(); }
+  if (i === me) { picked = null; follow(before); close(); }
+  after();
+}
+
+function newGame() {
+  const seed = randomSeed(), others = EXPLORERS.filter((n) => n !== prefs.who);
+  const r = createRng(seed + 1), pick = () => others.splice(Math.floor((r.s = (r.s * 1103515245 + 12345) >>> 0) / 4294967296 * others.length), 1)[0];
+  const leans = Object.keys(LEANS);
+  const players = [{ name: prefs.who, color: 'red' }, ...[1, 2, 3].map((i) => ({ name: pick(), color: COLORS[i], bot: true, lean: leans[(seed + i) % leans.length] }))];
+  net = null; st = G.createGame({ seed, players, settings: settings() }); st.id = randomId();
+  me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
+  begin();
+}
+function begin() { save(); botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); }
+function resume(d) { ({ st, me } = d); notes = d.notes ?? []; undo = d.undo ?? []; ended = st.over; heard = null; net = null; begin(); }
+
+// ---------- playing ----------
+function act(a) {
+  if (guest()) { if (!myTurn()) return close(); if (net.room.send({ t: 'act', g: net.gid, n: net.n, a })) net.waiting = true; picked = null; close(); return render(); }
+  try { play(me, a); } catch (e) { if (e instanceof G.IllegalAction) return toast(e.message); throw e; }
+}
+/** After this player's own move, show the part of the screen they need next. */
+function follow(before) {
+  const was = before.players[me], now = mine(), wasMarch = before.pending.kind === 'march' && before.pending.player === me, isMarch = st.pending.kind === 'march' && st.pending.player === me;
+  if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = 'act'; } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = 'act';
+}
+function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
+/** Sounds, and a sign that it's your turn. */
+function noise() {
+  const n = st.logN ?? 0, mineNow = myTurn() && !st.over, lines = heard !== null && n > heard && n - heard < 20 ? st.log.slice(heard - n) : [];
+  const name = ['goal', 'sail', 'big'].find((k) => lines.some((l) => l.k === k)) ?? (lines.some((l) => /^marches/.test(l.t)) ? 'march' : lines.length ? 'move' : null), turn = mineNow && !wasMine && heard !== null;
+  heard = n; wasMine = mineNow;
+  if (prefs.sound && (net || prefs.speed !== 'instant')) { if (name) X.sound(name); if (turn && net) { X.sound('turn', name ? 0.5 : 0); navigator.vibrate?.(80); } }
+  document.title = net && mineNow ? `Your turn: ${GAME_NAME}` : GAME_NAME;
+}
+function followMe() { const t = mine().trip; if (t) tab = t.dest; }
+function tick() {
+  clearTimeout(timer);
+  if (!st || st.over || guest() || !auto(st.pending.player)) return;
+  const wait = SPEED[prefs.speed] * (st.pending.kind === 'march' ? 0.35 : 1);
+  timer = setTimeout(() => {
+    if (!st || st.over || !auto(st.pending.player)) return;
+    do { st = G.applyAction(st, chooseAction(st, botRng)); if (host()) { net.table.n++; undo = []; } } while (prefs.speed === 'instant' && !st.over && auto(st.pending.player));
+    if (D && !myTurn()) close();
+    after();
+  }, wait);
+}
+function takeBack() {
+  if (guest()) { net.room.send({ t: 'undo', g: net.gid, n: net.n }); return; }
+  if (host()) { if (canUndo(me)) { close(); undoOnline(me); } return; }
+  if (!undo.length) return; st = undo.pop(); ended = false; picked = null; followMe(); close(); after();
+}
+
+// ---------- drawing the game ----------
+function shell() {
+  $('#app').innerHTML = `<div class="game"><header class="bar"><h1>${GAME_NAME}</h1><button class="btn dark small" data-act="note">Add a note</button><button class="btn dark small" data-act="menu">Menu</button></header>
+  <div class="players" id="players"></div>
+  <main class="cols"><section class="act" id="act" aria-label="Actions"></section><div class="mid"><section class="maps" id="maps" aria-label="Maps"></section><div class="you" id="you"></div></div></main>
+  <section class="prompt" id="prompt" aria-live="polite"></section>
+  <nav class="views" id="views"></nav></div>`;
+}
+function render() {
+  document.body.dataset.view = view;
+  $('#players').innerHTML = st.players.map((p) => `<button class="pl" style="--c:${PLAYER[p.color]}" data-act="player" data-v="${p.id}" data-on="${st.pending.player === p.id ? 1 : 0}"><b>${p.id === me ? 'You' : esc(p.name)}</b><span class="big">${p.fame}</span><span class="at">${whereShort(p)}</span></button>`).join('');
+  renderAct(); renderMap(); renderYou(); renderPrompt();
+  $('#views').innerHTML = [['act', mine().trip ? 'march' : 'home', mine().trip ? 'On the ice' : 'Home'], ['map', 'flag', 'Maps'], ['you', 'workshop', 'You and cards']].map(([v, i, t]) => `<button data-act="view" data-v="${v}" aria-selected="${view === v}">${icon(i, 20)}${t}</button>`).join('');
+}
+const SHORT = { north: 'North', passage: 'Passage', south: 'South' };
+const whereShort = (p) => (seatOf(p.id)?.away ? 'Computer playing' : p.trip ? `${SHORT[p.trip.dest]}, ${MAPS[p.trip.dest].nodes[p.trip.at].n}` : whereIs(p));
+const whereIs = (p) => (p.trip ? `${MAPS[p.trip.dest].name}, ${MAPS[p.trip.dest].nodes[p.trip.at].n}` : st.ending !== null ? 'Finished' : 'At home');
+
+const HOME_ICON = { sponsors: 'money', supplies: 'supply', techMarket: 'workshop', sciMarket: 'science', workshop: 'workshop', training: 'training', recruitment: 'crew', lecture: 'fame', oddjobs: 'oddjobs', march: 'march', research: 'science', photograph: 'publicity', depot: 'depot', camp: 'camp' };
+function what(k) {
+  const p = mine(), S = st.S;
+  return {
+    sponsors: `Gain ${G.sponsorPay(st, p)} money`, supplies: `Buy supplies for ${S.supplyPrice} money each`, techMarket: `Buy up to ${S.buyLimit} cards`, sciMarket: `Buy up to ${S.buyLimit} cards`,
+    workshop: 'Play a technology card', training: `Pay ${S.trainingCost} money to go up 1 level`, recruitment: `Pay ${S.recruitCost} money for 1 more crew`, lecture: 'Turn photographs into fame or money', oddjobs: `Gain ${S.oddJobs} money`,
+    march: `Move up to ${S.marchByNavigation[p.skills.navigation] + (G.has(p, 'greenland-dogs') ? 1 : 0)}, paying supplies`, research: `Play a science card, or take a reading for ${S.readingFame} fame`, photograph: 'Take the photo token here',
+    depot: 'Leave a depot here', camp: `Gain ${pl(S.campSupplies + (G.has(p, 'snow-houses') ? 2 : 0), 'supply', 'supplies')}`,
+  }[k];
+}
+function spot(k) {
+  const p = mine(), area = st.home[k] ?? st.ice[k], n = G.spotCount(st, k), right = !!p.trip === (k in st.ice);
+  const why = !right ? '' : G.whyNot(st, p, k), ok = right && !why && myTurn() && st.pending.kind === 'turn';
+  const full = area.length >= n;
+  const dots = area.map((x) => `<span class="dot${x.captain ? ' cap' : ''}">${meeple(st.players[x.p].color, x.captain ? 32 : 24)}</span>`).join('') + (n === Infinity ? '<span>Never full</span>' : '<span class="dot"></span>'.repeat(Math.max(0, n - area.length)));
+  const note = right && p.free && why ? why : ok && full ? 'Full, so your captain would go here.' : what(k);
+  return `<button class="sp${ok ? ' ok' : ''}" data-act="spot" data-v="${k}" ${ok ? '' : 'disabled'}><span class="t">${icon(HOME_ICON[k])}${G.SPOT_NAMES[k]}</span><span class="w">${note}</span><span class="dots" aria-label="${pl(area.length, 'spot')} taken">${dots}</span></button>`;
+}
+const art = (c) => `<img src="img/cards/${c.art}" alt="" decoding="sync" style="object-position:${c.focus}">`;
+const badge = (c) => (c.track && c.level ? `<span class="lvb b-${c.track}" title="${cap(c.track)} ${c.level}" aria-label="${cap(c.track)} ${c.level}">${icon(c.track, 17)}${c.level}</span>` : '');
+function mini(r, i) {
+  const c = card(r), price = st.S.marketPrices[i];
+  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}" data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ` : ''}${price} money"><span class="pic">${art(c)}${badge(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;')}</span><span class="pr"><span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span><span>${icon('money', 16)}${price}</span></span></button>`;
+}
+function renderAct() {
+  const p = mine(), ice = !!p.trip, turn = myTurn() && st.pending.kind === 'turn', el = $('#act');
+  el.classList.toggle('ice', ice);
+  const crew = `<span class="purse"><b title="Money" aria-label="${p.money} money">${icon('money')}${p.money}</b><b title="Supplies" aria-label="${p.supplies} of ${G.shipCap(st, p)} supplies">${icon('supply')}${p.supplies}/${G.shipCap(st, p)}</b><b title="Crew left to place" aria-label="${p.free} of ${p.crew} crew left">${meeple(p.color, 22)}${p.free}/${p.crew}</b></span>`;
+  if (ice) {
+    el.innerHTML = `<div class="head"><h2>On the ice</h2>${crew}</div>${spot('march')}<div class="pair">${['research', 'photograph', 'depot', 'camp'].map(spot).join('')}</div>
+    <button class="sail${turn && !p.free ? ' now' : ''}" data-act="home" ${turn ? '' : 'disabled'}>${icon('home', 34)}<span>Come home<small>${G.levelsDue(st, p) ? 'You have beaten your best, so a skill goes up.' : `You haven’t beaten your best of ${p.best[p.trip.dest] === 1 ? 'nothing yet' : `space ${p.best[p.trip.dest]}`} here.`}</small></span></button>${legend()}`;
+  } else {
+    el.innerHTML = `<div class="head"><h2>Home</h2>${crew}</div><div class="pair">${spot('sponsors')}${spot('supplies')}</div>
+    <div class="mk">${spot('techMarket')}<div class="cards5">${st.tech.market.map(mini).join('')}</div></div><div class="mk">${spot('sciMarket')}<div class="cards5">${st.sci.market.map(mini).join('')}</div></div>
+    <div class="pair">${['workshop', 'training', 'recruitment', 'lecture'].map(spot).join('')}</div>${spot('oddjobs')}
+    <button class="sail${turn && !p.free ? ' now' : ''}" data-act="sail" ${turn ? '' : 'disabled'}>${icon('ship', 34)}<span>Set sail<small>Call back your crew and choose a landing.</small></span></button>`;
+  }
+  el.innerHTML += forecast();
+}
+const WX = { fair: 'Fair +1', calm: 'Calm', storm: 'Storm −1', ice: 'Heavy ice' };
+const forecast = () => `<div class="mk"><h3>Forecast for the next four sailings</h3><table class="fc"><thead><tr><td></td>${['Next', '2nd', '3rd', '4th'].map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${['north', 'passage', 'south'].map((d) => `<tr><th>${MAPS[d].name}</th>${st.forecast.map((f) => `<td class="${f[d] === 'ice' ? 'w-ice' : f[d]}">${WX[f[d]]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const legend = () => `<div class="mk"><h3>Cost to enter a space</h3><div class="row" style="gap:6px 14px;font-size:15px">${Object.keys(TILE).map((t) => `<span class="row" style="gap:6px"><svg width="28" height="28" viewBox="-22 -22 44 44">${tileSvg(t)}</svg>${G.TERRAIN[t]}${t === 'blocked' ? '' : `: ${1 + G.extraFor(st, mine(), t)}`}</span>`).join('')}</div></div>`;
+
+/** Every way to take one step from here: { to, label, actions: [{ label, action, ok }] }. */
+function steps() {
+  if (!myTurn() || st.pending.kind !== 'march') return [];
+  const p = mine(), t = p.trip, P = st.pending;
+  if (P.left < 1) return [];
+  return (P.facing ? [P.facing] : G.NEXT[t.dest][t.at]).map((to) => {
+    const c = G.stepCost(st, p, to), n = MAPS[t.dest].nodes[to], name = n.label ? `${n.label} (${n.n})` : `space ${n.n}`;
+    const o = { to, name, c, back: n.n < MAPS[t.dest].nodes[t.at].n, actions: [] };
+    if (c.blocked) return o;
+    if (c.depot === 'own') o.actions.push({ label: 'your depot, no supplies', a: { type: 'step', to }, ok: true });
+    else if (c.hidden) o.actions.push({ label: `unexplored, ${c.min === c.max ? c.min : `${c.min} to ${c.max}`} supplies`, a: { type: 'step', to }, ok: true });
+    else {
+      o.actions.push({ label: pl(c.cost, 'supply', 'supplies'), a: { type: 'step', to }, ok: c.cost <= p.supplies });
+      if (c.other !== null && c.other !== undefined && c.cost > 0) o.actions.push({ label: `${st.players[c.other].name}’s depot, ${st.S.depotFame} fame`, a: { type: 'step', to, depot: true }, ok: true });
+    }
+    return o;
+  });
+}
+function renderMap() {
+  const go = {};
+  if (tab === mine().trip?.dest) for (const s of steps()) if (s.actions.some((a) => a.ok)) go[s.to] = `March here, ${s.actions[0].label}`;
+  if (myTurn() && st.pending.kind === 'reveal' && tab === mine().trip.dest) for (const k in st.maps[tab].tiles) if (!st.maps[tab].shown[k]) go[k] = 'Turn this tile over';
+  const box = $('.mapbox'), keep = box && box.dataset.tab === tab ? [box.scrollLeft, box.scrollTop] : null;
+  const m = st.maps[tab], S = st.S.goals[tab];
+  $('#maps').innerHTML = `<div class="tabs" role="tablist">${['north', 'passage', 'south'].map((d) => `<button role="tab" data-act="tab" data-v="${d}" aria-selected="${tab === d}">${MAPS[d].name.replace('Northwest ', '<span class="nw">Northwest&nbsp;</span>')}${st.players.filter((p) => p.trip?.dest === d).map((p) => meeple(p.color, 18)).join('')}</button>`).join('')}<button class="zoom" data-act="zoom">${prefs.close ? 'Whole map' : 'Closer'}</button></div>
+  <div class="mapbox${prefs.close ? ' close' : ''}" data-tab="${tab}">${mapSvg(st, tab, go, picked)}</div>
+  <div class="under"><span>${picked ? describe(tab, picked) : 'Tap a space to see what is there.'}</span><span class="goal">${mine().goals[tab] ? `You reached this goal ${ord(mine().goals[tab])}.` : m.finishers.length < 4 ? `Next to arrive gets ${S[m.finishers.length] ?? 0} fame` : ''}</span></div>`;
+  const b = $('.mapbox');
+  if (keep) [b.scrollLeft, b.scrollTop] = keep; else centre();
+}
+const ord = (n) => ['', 'first', 'second', 'third', 'fourth'][n];
+function centre(smooth) {
+  const b = $('.mapbox'), t = mine().trip;
+  if (!b?.clientWidth) return;
+  const n = t?.dest === tab ? MAPS[tab].nodes[t.at] : Object.values(MAPS[tab].nodes).find((x) => x.start), k = $('svg', b).clientWidth / MAPS[tab].w;
+  b.scrollTo({ left: n.x * k - b.clientWidth / 2, top: n.y * k - b.clientHeight / 2, behavior: smooth ? 'smooth' : 'auto' });
+}
+function describe(d, k) {
+  const n = MAPS[d].nodes[k], m = st.maps[d], out = [];
+  if (n.start) out.push('a landing'); if (n.goal) out.push('the goal');
+  if (m.tiles[k]) out.push(m.shown[k] ? G.TERRAIN[m.tiles[k]].toLowerCase() : 'unexplored');
+  if (n.site) out.push('a research site'); if (m.photos[k]) out.push(`photo worth ${m.photos[k]}`);
+  if (m.depots[k] !== undefined) out.push(m.depots[k] === me ? 'your depot' : `${st.players[m.depots[k]].name}’s depot`);
+  st.players.forEach((p) => p.trip?.dest === d && p.trip.at === k && out.push(p.id === me ? 'you are here' : `${p.name} is here`));
+  return `<b>${n.label ? `${n.label}, distance ${n.n}` : `Space ${n.n}`}:</b> ${out.join(', ')}`;
+}
+
+function cardHtml(r, o = {}) {
+  const c = card(r), tag = o.tag ?? 'button';
+  const where = c.deck === 'sci' ? (c.node ? `Only at ${MAPS[c.map].nodes[c.node].label}` : c.map ? `${MAPS[c.map].name} sites` : 'Any research site') : c.group;
+  return `<${tag} class="card ${c.deck}${o.full ? ' full' : ''}${o.dim ? ' dim' : ''}" ${tag === 'button' ? `data-act="${o.act ?? 'card'}" data-v="${r}"` : ''} ${o.pressed !== undefined ? `aria-pressed="${o.pressed}"` : ''} ${o.off ? 'disabled' : ''}>
+  <span class="pic">${art(c)}${badge(c)}</span>
+  <span class="bd">${o.full ? '' : `<span class="n">${esc(c.name)}</span>`}<span class="k">${c.deck === 'sci' ? `${c.group}<br>${where}` : where}</span>${c.fame ? `<span class="fa"><b>${c.fame}</b> fame</span>` : ''}${c.effect ? `<span>${esc(c.effect)}</span>` : ''}${o.full ? `<span class="hist">${esc(c.history)}</span>` : ''}</span>
+  <span class="f"><span>${o.full ? 'Or spend for ' : ''}${icon(c.spend, 18)} ${{ supply: `${st.S.spendSupply} supply`, money: `${st.S.spendMoney} money`, push: `${st.S.spendPush} push` }[c.spend]}</span>${o.price ? `<span class="cost">${icon('money', 20)}${o.price}</span>` : ''}${o.full && c.credit ? `<small class="cr">${esc(c.credit)}</small>` : ''}</span></${tag}>`;
+}
+const canUse = (p, r) => { const c = card(r); return c.deck === 'tech' ? !p.trip && G.canPlayTech(p, c) : p.trip ? G.canResearch(p, c) && G.siteFits(c, p.trip.dest, p.trip.at) : G.canResearch(p, c); };
+function skillRow(p, k) {
+  const v = { navigation: st.S.marchByNavigation, science: [0, 1, 2, 3, 4, 5], publicity: [0, 1, 2, 3, 4, 5].map((n) => `+${n * st.S.sponsorPerPublicity}`) }[k];
+  return `<div class="tr ${k}"><span>${icon(k, 20)} ${cap(k)}</span><span class="pips" aria-label="Level ${p.skills[k]}">${v.map((x, i) => `<i class="${i <= p.skills[k] ? 'on' : ''}"><b>${x}</b></i>`).join('')}</span></div>`;
+}
+function board(p) {
+  const ship = p.ship ? card(p.ship) : null;
+  return `<div class="stats"><div class="stat"><span class="big">${icon('money')}${p.money}</span>money</div><div class="stat"><span class="big">${icon('supply')}${p.supplies}/${G.shipCap(st, p)}</span>supplies</div><div class="stat"><span class="big">${icon('crew')}${p.crew}</span>crew</div><div class="stat"><span class="big">${icon('publicity')}${p.photos.length}</span>${p.photos.length ? `photos: ${p.photos.map((x) => x.n).join(', ')}` : 'photos'}</div></div>
+  <div style="display:grid;gap:5px">${SKILLS.map((k) => skillRow(p, k)).join('')}</div>
+  <p><b>Furthest:</b> ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${p.goals[d] ? 'reached' : p.best[d] === 1 ? 'not yet' : `${p.best[d]} of ${MAPS[d].nodes[G.goalOf[d]].n}`}`).join(', ')}</p>
+  <div class="row"><b>In play:</b><button class="tag" ${ship ? `data-act="card" data-v="${p.ship}"` : 'disabled'}>${icon('ship', 17)} ${ship ? esc(ship.name) : 'First ship'}</button>${p.tech.map((r) => `<button class="tag" data-act="card" data-v="${r}">${esc(card(r).name)}</button>`).join('')}</div>
+  <p><b>Science played:</b> ${FIELDS.map((f) => `${f.split(' ')[0]} ${p.science.filter((r) => card(r).group === f).length}`).join(', ')}</p>`;
+}
+function renderYou() {
+  const p = mine();
+  $('#you').innerHTML = `<section><h2>Your hand <span style="font-size:19px">${p.hand.length} of ${st.S.handLimit}</span></h2>${p.hand.length ? `<div class="hand">${p.hand.map((r) => cardHtml(r, { dim: !canUse(p, r) })).join('')}</div>` : '<p>No cards yet. Buy some at a market.</p>'}<h2>What has happened</h2><ol class="log" id="log">${st.log.slice(-60).reverse().map(line).join('')}</ol></section><section><h2>Your expedition</h2>${board(p)}</section>`;
+}
+const line = (l) => `<li class="${l.k ? `k-${l.k}` : ''}">${l.p === null ? '' : `<b>${st.players[l.p].name}</b> `}${esc(l.t)}</li>`;
+
+function renderPrompt() {
+  const p = mine(), el = $('#prompt'), P = st.pending;
+  let say = '', btns = '';
+  const back = (guest() ? net.back : host() ? canUndo(me) : undo.length) ? '<button class="btn dark small" data-act="undo">Take back</button>' : '';
+  if (st.over) { say = `${st.winners.map((i) => st.players[i].name).join(' and ')} ${st.winners.length > 1 ? 'share the win' : 'wins'} with ${st.players[st.winners[0]].fame} fame.`; btns = '<button class="btn main" data-act="results">See the results</button>'; }
+  else if (guest() && !net.room?.up()) say = 'Connection lost. Getting back to the table…';
+  else if (guest() && net.waiting) say = 'Sending your move…';
+  else if (!myTurn()) say = seatOf(P.player) && !auto(P.player) && host() && !seatOf(P.player).id ? `Waiting for ${st.players[P.player].name} to come back. The computer takes over in a moment.` : `${st.players[P.player].name} is ${st.players[P.player].trip ? 'on the ice' : 'at home'}…${host() && !net.table.room?.up() ? ' (Reconnecting to the internet)' : ''}`;
+  else if (P.kind === 'reveal') say = 'Turn over one hidden tile on this map: tap it.';
+  else if (P.kind === 'march') {
+    const ss = steps();
+    say = P.facing ? `${G.TERRAIN[st.maps[p.trip.dest].tiles[P.facing]]} ahead. It costs ${pl(G.stepCost(st, p, P.facing).cost, 'supply', 'supplies')} and you have ${p.supplies}. Going no further ends this March.` : `${P.drift ? 'The ice carries you' : 'March'}: ${pl(P.left, 'space')} left, ${pl(p.supplies, 'supply', 'supplies')}.`;
+    btns = ss.filter((s) => !s.back).concat(ss.filter((s) => s.back)).flatMap((s) => (s.c.blocked ? [] : s.actions.map((a) => `<button class="btn${s.back ? '' : ' main'} small" data-act="do" data-a='${JSON.stringify(a.a)}' ${a.ok ? '' : 'disabled'}>${s.back ? 'Back to' : P.facing ? 'Go on to' : 'To'} ${s.name}: ${a.label}</button>`))).join('');
+    if (P.peek && !P.moved) btns += ss.filter((s) => s.c.hidden).map((s) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'peek', node: s.to })}'>Balloon: look at ${s.name}</button>`).join('');
+    if (G.has(p, 'motor-sledge') && !P.facing && !P.drift) btns += `<button class="btn small" data-act="do" data-a='{"type":"sledge"}'>Use the Motor sledge</button>`;
+    btns += p.hand.filter((r) => card(r).spend === 'supply' ? p.supplies < G.shipCap(st, p) : card(r).spend === 'push' && !P.facing).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'spend', card: r })}'>Spend ${esc(card(r).name)}: ${card(r).spend === 'push' ? 'push' : 'supply'}</button>`).join('');
+    btns += `<button class="btn small" data-act="do" data-a='{"type":"stop"}'>${P.moved ? 'Stop here' : 'Stay put'}</button>`;
+  } else if (!p.free) { say = p.trip ? 'All your crew are placed. Come home.' : 'All your crew are placed. Set sail.'; btns = `<button class="btn main" data-act="${p.trip ? 'home' : 'sail'}">${p.trip ? 'Come home' : 'Set sail'}</button>`; }
+  else say = p.trip ? `Your turn at ${placeName(p.trip.dest, p.trip.at)}: place a crew member, or come home.` : 'Your turn at home: place a crew member, or set sail.';
+  if (myTurn() && G.has(p, 'goldners-tins') && p.supplies < G.shipCap(st, p)) btns += `<button class="btn small" data-act="do" data-a='{"type":"tins"}'>Open Goldner’s tins</button>`;
+  const own = st.log.findLastIndex((l) => l.p === me), news = listen(st.log.slice(own + 1)).slice(myTurn() && P.kind === 'turn' ? (net ? -4 : -3) : -2);
+  el.innerHTML = `<div class="top"><div><p class="say">${say}</p></div>${back}</div>${news.length && P.kind !== 'march' ? `<ul class="since">${news.map((l) => `<li>${l.p === null ? '' : `${st.players[l.p].name} `}${esc(l.t)}</li>`).join('')}</ul>` : ''}${btns ? `<div class="row">${btns}</div>` : ''}`;
+}
+
+// ---------- dialogs ----------
+const dlg = $('#dlg');
+let D = null; // what the open dialog is choosing
+function open(title, body, foot = '') { dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function close() { D = null; if (dlg.open) dlg.close(); }
+dlg.addEventListener('close', () => { if (!dlg.open) D = null; }); // the event comes late, perhaps after another dialog opened
+dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+function toast(t) { open('Not possible', `<p>${esc(t)}</p>`); }
+const goBtn = (label, ok = true) => `<button class="btn main" data-act="confirm" ${ok ? '' : 'disabled'}>${label}</button>`;
+
+function chooseSpot(k) {
+  const p = mine(), S = st.S;
+  if (k === 'supplies') { const max = Math.min(G.shipCap(st, p) - p.supplies, Math.floor(p.money / S.supplyPrice)); D = { kind: k, n: max, max }; }
+  else if (k === 'techMarket' || k === 'sciMarket') D = { kind: k, cards: [] };
+  else if (k === 'workshop') { const l = p.hand.filter((r) => card(r).deck === 'tech'); const can = l.filter((r) => G.canPlayTech(p, card(r))); D = { kind: k, card: can.length === 1 ? can[0] : null }; }
+  else if (k === 'training') D = { kind: k, skill: null };
+  else if (k === 'lecture') D = { kind: k, photos: Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) };
+  else if (k === 'research') {
+    const can = p.hand.filter((r) => card(r).deck === 'sci' && canUse(p, r));
+    if (!can.length) return act({ type: 'place', spot: k });
+    D = { kind: k, card: can[0], can };
+  } else return act({ type: 'place', spot: k });
+  drawDialog();
+}
+const seg = (name, i, opts, cur) => `<span class="seg">${opts.map(([v, t]) => `<button data-act="set" data-k="${name}" data-i="${i}" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</span>`;
+const said = (b, t) => { if (!b) return; const was = b.innerHTML; b.textContent = t; setTimeout(() => { if (b.isConnected) b.innerHTML = was; }, 2500); };
+const keepTyped = () => { const el = $('#name'); if (el) prefs.name = cleanName(el.value); };
+const photoRows = (p) => p.photos.map((x, i) => `<div class="row" style="justify-content:space-between"><span><b>${x.n}</b> ${esc(x.where)}</span>${seg('photo', i, [['fame', `${G.photoFame(st, p, x.n)} fame`], ['money', `${G.photoMoney(st, p, x.n)} money`], ['', 'Keep']], D.photos[i] ?? '')}</div>`).join('');
+const skillPick = (p) => `<div class="pick">${SKILLS.map((k) => `<button data-act="set" data-k="skill" data-v="${k}" aria-pressed="${D.skill === k}" ${p.skills[k] >= 5 ? 'disabled' : ''}><b>${cap(k)} ${p.skills[k]} to ${Math.min(5, p.skills[k] + 1)}</b><small>${{ navigation: (() => { const a = st.S.marchByNavigation[p.skills[k]], b = st.S.marchByNavigation[Math.min(5, p.skills[k] + 1)]; return a === b ? `Still ${pl(a, 'space')} for each March, and better technology` : `${pl(b, 'space')} for each March, instead of ${a}`; })(), science: 'Play harder science cards', publicity: 'More from sponsors and photographs' }[k]}</small></button>`).join('')}</div>`;
+function drawDialog() {
+  const p = mine(), S = st.S, k = D.kind;
+  if (k === 'supplies') return open('Buy supplies', `<div class="amount"><button class="btn" data-act="less" aria-label="Fewer">−</button><span class="big">${D.n}</span><button class="btn" data-act="more" aria-label="More">+</button><span>for ${D.n * S.supplyPrice} of your ${p.money} money</span></div><p>Your ship holds ${G.shipCap(st, p)}, and has ${p.supplies} now.</p>`, goBtn(`Buy ${D.n}`));
+  if (k === 'techMarket' || k === 'sciMarket') {
+    const m = st[k === 'techMarket' ? 'tech' : 'sci'].market, cost = D.cards.reduce((a, r) => a + S.marketPrices[m.indexOf(r)], 0), max = Math.min(S.buyLimit, S.handLimit - p.hand.length);
+    return open(G.SPOT_NAMES[k], `<p>Choose 1${max > 1 ? ` or ${max}` : ''}. You have ${p.money} money.</p><div class="hand">${m.map((r, i) => cardHtml(r, { act: 'mark', pressed: D.cards.includes(r), price: S.marketPrices[i], off: !D.cards.includes(r) && (D.cards.length >= max || cost + S.marketPrices[i] > p.money) })).join('')}</div>`, goBtn(D.cards.length ? `Buy for ${cost}` : 'Buy', D.cards.length > 0));
+  }
+  if (k === 'workshop') return open('Workshop', `<p>Choose a technology card to play.${p.ship && p.hand.some((r) => card(r).group === 'Ship') ? ` A new ship replaces the ${esc(card(p.ship).name)}.` : ''}</p><div class="hand">${p.hand.filter((r) => card(r).deck === 'tech').map((r) => cardHtml(r, { act: 'one', pressed: D.card === r, off: !G.canPlayTech(p, card(r)), dim: !G.canPlayTech(p, card(r)) })).join('')}</div>`, goBtn('Play it', !!D.card));
+  if (k === 'research') return open('Research', `<div class="hand">${D.can.map((r) => cardHtml(r, { act: 'one', pressed: D.card === r })).join('')}</div><div class="pick"><button data-act="one" data-v="" aria-pressed="${!D.card}"><b>Take a basic reading instead</b><small>${S.readingFame} fame, and you keep your cards</small></button></div>`, goBtn(D.card ? `Play ${esc(card(D.card).name)}` : 'Take a reading'));
+  if (k === 'training') return open('Training', `<p>Costs ${S.trainingCost} of your ${p.money} money.</p>${skillPick(p)}`, goBtn('Train', !!D.skill));
+  if (k === 'lecture') return open('Lecture hall', `<p>Choose fame or money for each photograph, or keep it for later.</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
+  if (k === 'sail') {
+    const opts = ['north', 'passage', 'south'].flatMap((d) => G.landings(d).map((at) => [d, at]));
+    return open('Set sail', `<p>You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''}</p><div class="pick">${opts.map(([d, at]) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}"><b>${MAPS[d].name}, from ${MAPS[d].nodes[at].label}</b><small>${G.WEATHER[st.forecast[0][d]]}: ${wxText(p, d)}. ${p.goals[d] ? 'You have reached this goal.' : `Goal at ${MAPS[d].nodes[G.goalOf[d]].n} for ${S.goals[d][st.maps[d].finishers.length] ?? 0} fame. ${p.best[d] === 1 ? 'Your first try' : `Your best is ${p.best[d]}`}.`}</small></button>`).join('')}</div>`, goBtn('Set sail', !!D.land));
+  }
+  if (k === 'home') {
+    const due = G.levelsDue(st, p), wireless = G.has(p, 'wireless') && p.photos.length;
+    return open('Come home', `<p>${due ? `You reached space ${p.trip.far}, beating your best${p.best[p.trip.dest] > 1 ? ` of ${p.best[p.trip.dest]}` : ''}. Choose a skill to go up.` : `You reached space ${p.trip.far}. That doesn’t beat your best, so no skill goes up.`}${p.free ? ` ${pl(p.free, 'crew member')} could still be used here.` : ''}</p>${due ? skillPick(p) : ''}${wireless ? `<h3>Send photographs by Wireless</h3>${photoRows(p)}` : ''}`, goBtn('Come home', !due || !!D.skill));
+  }
+}
+const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for the extra supply' : '1 more supply', calm: 'no change', storm: p.supplies ? '1 supply lost' : 'nothing to lose', ice: 'the first space costs 1 extra supply' }[w]; };
+function confirm() {
+  const d = D, k = d.kind;
+  if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at }); }
+  const photos = d.photos && Object.fromEntries(Object.entries(d.photos).filter((x) => x[1]));
+  if (k === 'home') return act({ type: 'home', ...(d.skill ? { skill: Array(G.levelsDue(st, mine())).fill(d.skill) } : {}), ...(photos ? { photos } : {}) });
+  act({ type: 'place', spot: k, ...(k === 'supplies' ? { n: d.n } : {}), ...(d.cards ? { cards: d.cards } : {}), ...(d.card ? { card: d.card } : {}), ...(d.skill ? { skill: d.skill } : {}), ...(photos ? { photos } : {}) });
+}
+function showCard(r) {
+  const c = card(r), p = mine(), inHand = p.hand.includes(r), P = st.pending;
+  let foot = '';
+  if (inHand && myTurn()) {
+    const ok = c.spend === 'money' || (c.spend === 'supply' ? p.supplies < G.shipCap(st, p) : P.kind === 'march' && !P.facing);
+    foot += `<button class="btn" data-act="spend" data-v="${r}" ${ok ? '' : 'disabled'}>Spend for ${{ supply: `${st.S.spendSupply} supply`, money: `${st.S.spendMoney} money`, push: `${st.S.spendPush} extra space` }[c.spend]}</button>`;
+    const sp = c.deck === 'tech' ? 'workshop' : 'research';
+    if (P.kind === 'turn' && canUse(p, r) && !!p.trip === (c.deck === 'sci') && !G.whyNot(st, p, sp)) foot += `<button class="btn main" data-act="playcard" data-v="${r}">${c.deck === 'tech' ? 'Play in the Workshop' : 'Play with Research'}</button>`;
+  }
+  const tip = inHand && c.spend === 'push' && P.kind !== 'march' ? '<p>Push can only be spent during a March.</p>' : '';
+  open(esc(c.name), cardHtml(r, { tag: 'div', full: true }) + tip, foot);
+}
+function showPlayer(i) { const p = st.players[i]; open(`${esc(p.name)}${i === me ? ' (you)' : ''}: ${p.fame} fame`, `<p>${whereIs(p)}. ${pl(p.hand.length, 'card')} in hand. ${pl(p.trips, 'expedition')} so far.${p.who && p.who !== p.name ? ` Playing as ${p.who}.` : ''}${net && i !== me ? (seatOf(i).kind === 'bot' ? ' A computer player.' : seatOf(i).away ? ' The computer is playing for them until they come back.' : '') : ''}</p>${board(p)}${fameTable([p])}`); }
+const SRC = { goals: 'Goals', science: 'Science cards', sets: 'Science sets', readings: 'Basic readings', photos: 'Photographs', depots: 'Depots, net', other: 'Other' };
+const fameTable = (ps, extra = []) => `<div class="scroll"><table class="res"><tr><th>Fame from</th>${ps.map((p) => `<th>${esc(p.name)}</th>`).join('')}</tr>${Object.entries(SRC).filter(([k]) => ps.some((p) => p.src[k])).map(([k, t]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${p.src[k]}</td>`).join('')}</tr>`).join('')}<tr class="tot"><td>Total</td>${ps.map((p) => `<td>${p.fame}</td>`).join('')}</tr>${extra.map(([t, f]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+/** Fame over the game, one line for each player. */
+function chart() {
+  const T = [st.players.map(() => 0), ...(st.track ?? []), st.players.map((p) => p.fame)], n = T.length - 1, W = 600, H = 210, top = Math.max(20, ...T.flat());
+  if (n < 4) return '';
+  const x = (i) => 34 + (i / n) * (W - 44), y = (v) => H - 24 - (v / top) * (H - 36), ticks = [0, 0.5, 1].map((f) => Math.round(top * f));
+  return `<h3>Fame through the game</h3><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fame through the game">${ticks.map((v) => `<path d="M34 ${y(v)}H${W - 10}" stroke="#17262b33"/><text x="28" y="${y(v) + 5}" text-anchor="end">${v}</text>`).join('')}<text x="34" y="${H - 4}">Start</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">Turn ${n - 1}</text>${st.players.map((p, i) => { const d = T.map((r, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(r[i]).toFixed(1)}`).join(''); return `<path d="${d}" fill="none" stroke="#17262b" stroke-width="${p.color === 'white' ? 6 : 0}"/><path d="${d}" fill="none" stroke="${PLAYER[p.color]}" stroke-width="3.500" stroke-linejoin="round"/>`; }).join('')}</svg><p class="key">${st.players.map((p) => `<span>${meeple(p.color, 20)} ${esc(p.name)}</span>`).join('')}</p>`;
+}
+function results() {
+  const extra = [['Turns taken', (p) => p.turns], ['Expeditions', (p) => p.trips], ['Goals reached', (p) => Object.keys(p.goals).length], ['Crew', (p) => p.crew], ['Money left', (p) => p.money]];
+  open(`${st.winners.map((i) => esc(st.players[i].name)).join(' and ')} ${st.winners.length > 1 ? 'share the win' : 'wins'}`, `${fameTable(st.players, extra)}${chart()}`, `<button class="btn" data-act="feedback">Give feedback</button><button class="btn" data-act="shareresult">Share the result</button>${guest() ? '' : `<button class="btn" data-act="report">Copy a report</button><button class="btn main" data-act="${host() ? 'rematch' : 'again'}">${host() ? 'Play again' : 'New game'}</button>`}`);
+}
+/** Keeps a finished game in the list of past games. */
+function keepResult() { if (st?.over) X.rememberGame({ id: st.id, at: Date.now(), players: st.players.map((p) => ({ name: p.name, fame: p.fame, color: p.color, won: st.winners.includes(p.id) })), report: guest() ? null : reportText() }); }
+function past() {
+  const all = X.pastGames();
+  open('Past games', all.length ? `<ul class="past">${all.map((g, i) => `<li><b>${new Date(g.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b>${[...g.players].sort((a, b) => b.fame - a.fame).map((p) => `<span>${meeple(p.color, 20)} ${esc(p.name)} ${p.won ? 'won with ' : ''}${p.fame}</span>`).join('')}${g.report ? `<button class="btn small" data-act="oldreport" data-v="${i}">See the report</button>` : ''}</li>`).join('')}</ul><p>Kept on this device only.</p>` : '<p>Your finished games will be listed here. They’re kept on this device only.</p>');
+}
+const QUESTIONS = [['best', 'What did you enjoy most?'], ['worst', 'What was confusing, slow or annoying?'], ['length', 'How did the length feel?'], ['more', 'Anything else?']];
+let draft = {};
+function feedback() {
+  const where = guest() ? `Your answers go to ${esc(st.players[0].name)}, who hosted.` : host() || !net ? 'Your answers go into the report for this game.' : '';
+  open('How was your game?', `<fieldset class="rate"><legend>Overall</legend>${['Not for me', 'It was OK', 'I liked it', 'I loved it'].map((r) => `<label><input type="radio" name="rating" value="${r}" ${draft.rating === r ? 'checked' : ''}><span>${r}</span></label>`).join('')}</fieldset>${QUESTIONS.map(([k, q]) => `<label class="q">${q}<textarea data-q="${k}" maxlength="1000">${esc(draft[k] ?? '')}</textarea></label>`).join('')}<p>${where}</p><p id="said" role="status"></p>`, '<button class="btn main" data-act="sendfeedback">Send feedback</button>');
+}
+async function sendFeedback() {
+  const lines = [draft.rating && `Overall: ${draft.rating}`, ...QUESTIONS.map(([k, q]) => draft[k]?.trim() && `${q} ${draft[k].trim()}`)].filter(Boolean), said = (t) => { const e = $('#said'); if (e) e.textContent = t; };
+  if (!lines.length) return said('Answer at least one question first.');
+  const text = lines.join('\n');
+  if (guest()) {
+    if (net.room?.send({ t: 'feedback', text })) { draft = {}; return open('Thank you', '<p>Your feedback has been sent to the host.</p>'); }
+    const how = await X.shareText(`My feedback on ${GAME_NAME}\n${text}`);
+    return said({ shared: 'Thank you!', copied: 'The host has gone, so your feedback was copied instead. Paste it into a message to them.', cancelled: '', failed: 'The host has gone. Copy your words into a message to them.' }[how]);
+  }
+  notes.push({ turn: mine().turns, where: 'feedback', fame: mine().fame, text }); draft = {}; keepResult(); save();
+  open('Thank you', '<p>Your feedback is in the report for this game.</p>', '<button class="btn main" data-act="report">Copy a report</button>');
+}
+function reportText() {
+  const S = st.S, ch = EDITABLE.flatMap((g) => g[1]).filter(([k]) => JSON.stringify(getPath(S, k)) !== JSON.stringify(getPath(DEFAULTS, k)));
+  return [`${GAME_NAME} playtest, ${st.over ? 'finished' : 'in progress'}, ${net ? 'online ' : ''}game ${st.seed ?? st.id}`, ch.length ? `Changed numbers: ${ch.map(([k, t]) => `${t} ${getPath(S, k)}`).join('; ')}` : 'Numbers: as drafted',
+    ...st.players.map((p) => `${p.name}${p.bot ? ` (computer, ${p.lean})` : ' (person)'}: ${p.fame} fame [${Object.entries(p.src).filter((x) => x[1]).map(([k, v]) => `${k} ${v}`).join(', ')}], ${p.turns} turns, ${p.trips} expeditions, goals ${Object.entries(p.goals).map(([d, n]) => `${d} ${ord(n)}`).join(', ') || 'none'}, skills ${SKILLS.map((k) => p.skills[k]).join('/')}, ${p.crew} crew, ship ${p.ship ? card(p.ship).name : 'first'}, ${p.tech.map((r) => card(r).name).join(', ') || 'no technology'}`),
+    ...(notes.length ? ['Notes:', ...notes.map((n) => `- Turn ${n.turn} (${n.where}, ${n.fame} fame): ${n.text}`)] : []), ...((l) => (l.length ? ['From friends:', ...l.map((f) => `- ${f.name}${f.kind === 'note' ? `, turn ${f.turn} (${f.where})` : ', feedback'}: ${f.text}`)] : []))((net?.friends ?? []).filter((f) => f.gid === net.table?.gid))].join('\n');
+}
+function showReport(text = reportText()) { open('Report to copy', `<p>Paste this into the project chat, and Claude can read it.</p><textarea id="rep" readonly>${esc(text)}</textarea>`, '<button class="btn main" data-act="copy">Copy</button>'); }
+function menu() {
+  const row = (a, t, small) => `<button data-act="${a}"><b>${t}</b>${small ? `<small>${small}</small>` : ''}</button>`;
+  open('Menu', `${net ? `<p>Table <b>${host() ? net.table.code : net.code}</b>. ${(host() ? net.table.room?.up() : net.room?.up()) ? 'Connected.' : 'Reconnecting…'}</p>` : ''}${guest() ? '' : `<div class="row"><b>Computer players:</b>${seg('speed', 0, [['slow', 'Slow'], ['normal', 'Normal'], ['instant', 'Instant']], prefs.speed)}</div>`}
+  <div class="row"><b>Sounds:</b>${seg('sound', 0, [['on', 'On'], ['off', 'Off']], prefs.sound ? 'on' : 'off')}</div>
+  <div class="pick">${row('help', 'How to play')}${row('tour', 'Take the tour')}${host() ? row('invite', 'Send the invitation again', 'Friends who drop out can use the same link to come back') : ''}${guest() ? '' : row('report', 'Copy a report', `The scores so far, any changed numbers and ${net ? 'everyone’s' : 'your'} notes`)}${net ? '' : row('numbers', 'Change the numbers', 'For your next game')}${host() && !st.over && st.ending === null ? row('early', 'End the game early', 'Players on the ice finish their expeditions, then the most fame wins') : ''}${guest() ? row('quit', 'Leave the table', 'The computer takes over your seat. You can come back with the same link') : host() ? row('quit', 'Close the table', st.over ? '' : 'The game is saved, so you can carry on within a day') : row('leave', 'Leave this game', 'It is saved, so you can carry on later')}</div>`);
+}
+function noteDialog() { open('Add a note', `<p>What felt good, bad or confusing? ${guest() ? `Your notes go to ${esc(st.players[0].name)}, with the turn you were on.` : 'Notes are saved with the turn you were on, and go into the report.'}</p><textarea id="note"></textarea>${notes.length ? `<ul>${notes.map((n) => `<li>Turn ${n.turn}: ${esc(n.text)}</li>`).join('')}</ul>` : ''}`, '<button class="btn main" data-act="savenote">Save the note</button>'); $('#note').focus(); }
+function numbersDialog() {
+  const S = settings();
+  open('Change the numbers', `<p>These apply to your next new game. Lists go left to right, with commas.</p>${EDITABLE.map(([h, rows]) => `<h3>${h}</h3><div class="nums">${rows.map(([k, t]) => { const v = getPath(S, k); return `<label><span>${t}</span><input id="n-${k.replace('.', '-')}" data-num="${k}" value="${[v].flat().join(', ')}" inputmode="${Array.isArray(v) ? 'text' : 'numeric'}" class="${k in numbers ? 'ch' : ''}"></label>`; }).join('')}</div>`).join('')}`, '<button class="btn" data-act="resetnums">Put them all back</button><button class="btn main" data-act="savenums">Save</button>');
+}
+const TOP = { cardCopies: [1, 4], startCrew: [1, 12], maxCrew: [1, 14], blockedTiles: [0, 6], goalsToEnd: [1, 3], bestLevels: [0, 3], handLimit: [2, 12] };
+function saveNumbers() {
+  const next = {};
+  for (const el of dlg.querySelectorAll('[data-num]')) {
+    const k = el.dataset.num, def = getPath(DEFAULTS, k), vals = el.value.split(/[ ,]+/).filter(Boolean).map(Number), [lo, hi] = TOP[k] ?? [0, 99];
+    const need = Array.isArray(def) ? def.length : 1;
+    if (vals.length !== need || vals.some((v) => !Number.isInteger(v) || v < lo || v > hi)) { el.focus(); el.setCustomValidity(need > 1 ? `Enter ${need} whole numbers, from ${lo} to ${hi}.` : `Enter a whole number from ${lo} to ${hi}.`); el.reportValidity(); el.addEventListener('input', () => el.setCustomValidity(''), { once: true }); return; }
+    const v = Array.isArray(def) ? vals : vals[0];
+    if (JSON.stringify(v) !== JSON.stringify(def)) next[k] = v;
+  }
+  numbers = next; store.set(NKEY, numbers); close(); if (!st) startScreen();
+}
+function help() {
+  const S = st?.S ?? settings(), row = (a, b) => `<tr><th>${a}</th><td>${b}</td></tr>`, n = (k) => pl(S.spots[k] ?? S.iceSpots[k], 'spot');
+  open('How to play', `<div class="rules"><p>You are a polar explorer. Prepare at home, sail, get as far as your crew and supplies allow, then come home stronger. <b>The most fame wins.</b></p>
+  <h3>Your turn</h3><p>Do one thing: place a crew member on an action and carry it out, or set sail, or come home. Then the next player goes. Everyone sails and returns when they like.</p>
+  <h3>Crew and blocking</h3><p>Your crew stay on their spots until you sail or come home, and nobody else can use a spot that’s taken. Your captain, the larger figure, can use an action that’s full. The app sends the captain only when a spot is full or nobody else is left.</p>
+  <h3>Actions at home</h3><table class="ref">${row('Sponsors', `Gain ${S.sponsorBase} money, plus ${S.sponsorPerPublicity} for each publicity level. ${n('sponsors')}.`)}${row('Supplies', `Buy as many as your ship holds, for ${S.supplyPrice} money each. ${n('supplies')}.`)}${row('Markets', `Buy up to ${S.buyLimit} cards for ${S.marketPrices.join(', ')} money by their place in the row. ${n('techMarket')} at each.`)}${row('Workshop', `Play a technology card, if you have the skill it needs. ${n('workshop')}.`)}${row('Training', `Pay ${S.trainingCost} money to raise a skill by 1. ${n('training')}.`)}${row('Recruitment', `Pay ${S.recruitCost} money for another crew member. ${n('recruitment')}.`)}${row('Lecture hall', `Turn photographs into fame or money. ${n('lecture')}.`)}${row('Odd jobs', `Gain ${S.oddJobs} money. Never full.`)}</table>
+  <h3>Setting sail</h3><p>Choose a landing. The forecast shows the weather for the next four sailings, whoever makes them. Each time anyone sails, the cheapest card in each market leaves and the rest slide down.</p>
+  <h3>Actions on the ice</h3><table class="ref">${row('March', `Move up to ${S.marchByNavigation[0]} to ${S.marchByNavigation[5]} spaces, depending on your navigation. Never full.`)}${row('Research', `Play a science card at a research site it allows, or take a reading for ${S.readingFame} fame. ${n('research')}.`)}${row('Photograph', `Take the photo token where you are. ${n('photograph')}.`)}${row('Build a depot', `Later, you enter this space for no supplies. ${n('depot')}.`)}${row('Make camp', `Gain ${pl(S.campSupplies, 'supply', 'supplies')}. Never full.`)}</table>
+  <h3>Marching</h3><p>Each space costs 1 supply, plus extra for bad terrain: blizzard ${S.terrainExtra.blizzard}, crevasses ${S.terrainExtra.crevasses}, open water ${S.terrainExtra.water}. Terrain is hidden until somebody marches there. If it turns out bad, you can pay, or stay put and end your March. Some spaces in the Northwest Passage are blocked by ice.</p><p>You can use somebody else’s depot for no supplies, but it gives them ${S.depotFame} of your fame.</p>
+  <h3>Cards</h3><p>Play a card for its effect, or spend it at any time on your turn for the symbol at the bottom: a supply, money, or one more space on a March. You can hold ${S.handLimit}. One science card of each of the four kinds makes a set worth ${S.setFame} fame.</p>
+  <h3>Coming home</h3><p>If you went further than your own best at that destination, one skill of your choice goes up. Landing alone doesn’t count.</p>
+  <h3>Fame for reaching a goal</h3><table class="ref">${['passage', 'north', 'south'].map((d) => row(MAPS[d].name, `${S.goals[d].slice(0, 4).join(', ')} for the first to the fourth player there`)).join('')}</table>
+  <h3>The end</h3><p>${S.turnLimit ? `When everyone has had ${S.turnLimit} turns, or one` : 'When one'} player has reached ${S.goalsToEnd === 3 ? 'all three goals' : pl(S.goalsToEnd, 'goal')}, players on the ice finish their expeditions. Players at home stop.</p></div>`);
+}
+const TOUR = [
+  { view: 'act', sel: '.act .head', title: 'You are at home', text: 'Get ready for an expedition here. These show your money, your supplies and how many crew you have left to place.' },
+  { view: 'act', sel: '.act .pair', title: 'Place one crew member', text: 'That is a whole turn. Then the next player goes. Your crew block their spots until you sail.' },
+  { view: 'act', sel: '.act .mk', title: 'Buy cards', text: 'Technology makes your expeditions stronger. Science cards earn fame on the ice. Tap any card to read it.' },
+  { view: 'act', sel: '[data-act="sail"]', title: 'Set sail when you’re ready', text: 'Take supplies with you, because each space you march costs at least 1. Your crew all come along, ready to be placed again on the ice.' },
+  { view: 'map', sel: '.mapbox', title: 'Three places to explore', text: 'March from a landing towards the flag. Terrain is hidden until somebody gets there. Go further than your own best, and a skill goes up when you come home.' },
+  { view: 'you', sel: '.you .hand, .you h2', title: 'Your cards and your expedition', text: 'Your hand, skills and records are here. <b>How to play</b> in the menu has every rule and price. Your first trips won’t reach a pole, and that’s fine.' },
+];
+function tour() { close(); X.startTour(TOUR, { view: (v) => { view = v; render(); if (v === 'map') centre(); }, done: () => { prefs.toured = true; store.set(PKEY, prefs); if (!st) return; view = 'act'; render(); scrollTo(0, 0); if (st.over) results(); } }); }
+
+// ---------- input ----------
+const DO = {
+  who: (v) => { prefs.who = v; keepTyped(); store.set(PKEY, prefs); document.querySelectorAll('.who button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); },
+  host: hostTable, reopen: reopenTable, deal, rematch, quit, joinlink: (v) => joinTable(v), joincode: () => { const c = normalCode($('#code').value); if (!c) { const e = $('#code'); e.setCustomValidity('Enter the five-letter code from your host.'); e.reportValidity(); e.addEventListener('input', () => e.setCustomValidity(''), { once: true }); return; } joinTable(c); },
+  notable: () => { X.markTable(null); startScreen(); }, seat: (v) => { const s = net.table.seats[v]; s.kind = s.kind === 'bot' ? 'empty' : 'bot'; hostHooks.change(true); },
+  invite: async (v, b) => { const c = net.table.code, how = await X.shareText(`Come and play ${GAME_NAME} with me, a board game about polar exploration: ${X.inviteLink(c)}\n\nIf it asks for a table code, it’s ${c}.`); if (how === 'copied') said(b, 'Copied. Paste it into a message'); if (how === 'failed') said(b, 'Couldn’t copy. Read out the code instead'); },
+  copylink: async (v, b) => said(b, (await X.copyText(X.inviteLink(net.table.code))) ? 'Copied' : 'Couldn’t copy'),
+  early: () => { close(); st = G.finishEarly(st); net.table.n++; undo = []; after(); }, tour, past, install: () => X.install(open), feedback, sendfeedback: sendFeedback,
+  oldreport: (v) => showReport(X.pastGames()[v].report), shareresult: async (v, b) => { if (await X.shareText(X.shareResult(st)) === 'copied') said(b, 'Copied'); },
+  new: () => newGame(), again: () => { close(); newGame(); }, continue: () => resume(store.get(KEY)),
+  leave: () => { close(); startScreen(); }, help, numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
+  menu, note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },
+  report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
+  results, player: (v) => showPlayer(+v), card: showCard, close, undo: takeBack,
+  view: (v) => { view = v; render(); if (v === 'map') centre(); scrollTo(0, 0); }, tab: (v) => { tab = v; picked = null; renderMap(); centre(); }, zoom: () => { prefs.close = !prefs.close; store.set(PKEY, prefs); renderMap(); centre(); },
+  spot: chooseSpot, sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
+  confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
+  less: () => { D.n = Math.max(1, D.n - 1); drawDialog(); }, more: () => { D.n = Math.min(D.max, D.n + 1); drawDialog(); },
+  mark: (v) => { D.cards = D.cards.includes(v) ? D.cards.filter((r) => r !== v) : [...D.cards, v]; drawDialog(); }, one: (v) => { D.card = v || null; drawDialog(); },
+  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else D[k] = v; drawDialog(); },
+  do: (v, b) => act(JSON.parse(b.dataset.a)),
+};
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (b) { if (!b.disabled) DO[b.dataset.act](b.dataset.v, b); return; }
+  const n = e.target.closest('[data-node]');
+  if (n) tapNode(n.dataset.node);
+});
+document.addEventListener('input', (e) => { const t = e.target; if (t.dataset.q) draft[t.dataset.q] = t.value; if (t.name === 'rating') draft.rating = t.value; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'code') return DO.joincode(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.node.go')) { e.preventDefault(); tapNode(e.target.dataset.node); } });
+function tapNode(k) {
+  if (myTurn() && tab === mine().trip?.dest) {
+    if (st.pending.kind === 'reveal' && st.maps[tab].tiles[k] && !st.maps[tab].shown[k]) return act({ type: 'reveal', node: k });
+    const s = steps().find((x) => x.to === k), ok = s?.actions.filter((a) => a.ok) ?? [];
+    if (ok.length === 1) return act(ok[0].a);
+    if (ok.length > 1) return open(`March to ${s.name}`, `<div class="pick">${ok.map((a) => `<button data-act="do" data-a='${JSON.stringify(a.a)}'><b>${cap(a.label)}</b></button>`).join('')}</div>`);
+  }
+  picked = k; renderMap();
+}
+
+// ---------- begin ----------
+X.installSound(() => prefs.sound);
+function boot(data) {
+  if (data?.st) return resume(data);
+  const was = flag.get(), code = normalCode(new URLSearchParams(location.search).get('table'));
+  if (was === 'host' && openHosted()) return reopenTable(); // a reload in the tab that was hosting
+  if (code && was === code && prefs.name && canPlayOnline()) return joinTable(code); // or in a friend's
+  startScreen();
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => snapshot() ?? {});
+if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+if (!window.claude) { const look = installUpdates(() => document.body.dataset.screen === 'start' && !net); setInterval(look, 600000); }
+if (new URLSearchParams(location.search).has('peerserver')) window.__test = { get st() { return st; }, get net() { return net; }, get me() { return me; }, act, myTurn: () => !!st && myTurn(), canUndo };
