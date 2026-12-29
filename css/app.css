@@ -59,7 +59,9 @@ button:disabled{cursor:default}
 .mk .sp{min-height:0;background:none;padding:4px 6px;grid-template-columns:1fr auto;align-items:center}
 .mk .sp.ok{background:#fff}
 .cards5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.cards5.two{grid-template-rows:repeat(2,auto);grid-auto-flow:column}
 .pic{display:block;position:relative;overflow:hidden;background:#b9d3d6}.pic img{display:block;width:100%;height:100%;object-fit:cover}
+.noart{display:grid;place-items:center;height:100%;background:color-mix(in srgb,var(--f,#8a6a1f) 22%,#f4efe0);color:var(--f,#6b5217)}.noart .ic{width:38%;height:auto;max-width:90px;max-height:70%}
 .lvb{position:absolute;left:5px;top:5px;display:flex;align-items:center;gap:3px;border-radius:5px;padding:3px 7px;color:#fff;font:700 18px/1.1 Barlow,sans-serif}
 .b-navigation{background:var(--nav)}.b-science{background:var(--sci)}.b-publicity{background:var(--pub)}
 .mini{border:1.5px solid var(--ink);border-radius:7px;background:var(--homel);padding:0;overflow:hidden;display:flex;flex-direction:column;text-align:left;font:600 14.5px/1.05 "Barlow Condensed","Arial Narrow",sans-serif;hyphens:manual;overflow-wrap:break-word}

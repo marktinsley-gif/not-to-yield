@@ -1,6 +1,6 @@
 // Computer players. They judge a position by the best expedition they can see from it,
 // using only what a person at the table could see (never other hands or hidden tiles).
-import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue } from './game.js';
+import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, freeStart } from './game.js';
 import { nextFloat } from './rng.js';
 
 export const WEIGHTS = {
@@ -34,7 +34,10 @@ export function weightsFor(lean, base = WEIGHTS) {
   return W;
 }
 const TECH = { nimrod: 4, gjoa: 3, discovery: 6, roosevelt: 7, fram: 9, 'rope-ladder': 2.5, 'halkett-boat': 2.5, 'netsilik-clothing': 3, skis: 4, 'greenland-dogs': 8, 'motor-sledge': 5, 'primus-stove': 6,
-  'soldered-fuel-cans': 2.5, 'snow-houses': 5, 'goldners-tins': 4, cinematograph: 3, wireless: 3.5, 'printing-press': 4.5, 'observation-balloon': 1.5, 'dip-circle': 4 };
+  'soldered-fuel-cans': 2.5, 'snow-houses': 5, 'goldners-tins': 4, cinematograph: 3, wireless: 3.5, 'printing-press': 4.5, 'observation-balloon': 1.5, 'dip-circle': 4, 'motor-car': 3.5, pemmican: 3, 'theatre-on-the-ice': 2.5, 'the-paying-guest': 3.5 };
+const worth = (c) => TECH[c.id] ?? TECH[c.fx] ?? 4;
+/** Supplies a player could open at once. */
+const tinned = (p) => held(p, TINS).reduce((a, r) => a + TINS[card(r).id].n - 1, 0);
 
 const paths = {}; // every onward route from a space, as lists of spaces
 function onward(d, k) {
@@ -46,7 +49,7 @@ function onward(d, k) {
 }
 
 /** How near the end is, 0 to 1. */
-const stage = (st) => Math.min(1, Math.max(...st.players.map((p) => (Object.keys(p.goals).length / st.S.goalsToEnd) * 0.8 + (p.trip && Object.keys(p.goals).length === st.S.goalsToEnd - 1 ? 0.12 : 0))) + Math.min(0.15, st.turnNo / st.players.length / 400));
+const stage = (st) => Math.min(1, Math.max(...st.players.map((p) => (goalsDone(st, p) / st.S.goalsToEnd) * 0.8 + (p.trip && goalsDone(st, p) === st.S.goalsToEnd - 1 ? 0.12 : 0))) + Math.min(0.15, st.turnNo / st.players.length / 400));
 
 /**
  * The best expedition from a space with this crew and these supplies.
@@ -54,16 +57,16 @@ const stage = (st) => Math.min(1, Math.max(...st.players.map((p) => (Object.keys
  */
 function plan(st, p, v, W, pushes, foods) {
   const S = st.S, m = st.maps[v.dest], nodes = MAPS[v.dest].nodes, late = stage(st);
-  const speed = S.marchByNavigation[p.skills.navigation] + (has(p, 'greenland-dogs') ? 1 : 0);
-  const extraFirst = v.first ? (has(p, 'skis') ? 1 : 0) + (shipIs(p, 'roosevelt') && v.dest === 'north' ? 2 : 0) : 0;
-  const campGain = Math.min(shipCap(st, p), S.campSupplies + (has(p, 'snow-houses') ? 2 : 0));
+  const speed = S.marchByNavigation[p.skills.navigation] + marchExtra(p);
+  const extraFirst = v.first ? firstExtra(st, p, v.dest) : 0;
+  const campGain = Math.min(shipCap(st, p), campFor(st, p));
   const mix = S.terrain[v.dest], tot = Object.values(mix).reduce((a, b) => a + b, 0);
   const hiddenExtra = Object.entries(mix).reduce((a, [k, n]) => a + (n / tot) * extraFor(st, p, k), 0) * W.risk;
-  const sledge = has(p, 'motor-sledge') ? 3 : 0;
+  const sledge = held(p, SLEDGES).reduce((a, r) => a + SLEDGES[card(r).id], 0);
   const goal = goalOf[v.dest];
   const goalFame = p.goals[v.dest] ? 0 : (S.goals[v.dest][m.finishers.length] ?? 0) * W.goal;
   // With two goals done, taking the third ends the game: only attractive from in front.
-  const ends = Object.keys(p.goals).length === S.goalsToEnd - 1 && !p.goals[v.dest];
+  const ends = goalsDone(st, p) === S.goalsToEnd - 1 && !(S.sharedEnd ? m.finishers.length : p.goals[v.dest]);
   const lead = p.fame + goalFame - Math.max(0, ...st.players.filter((q) => q !== p).map((q) => q.fame));
   // Nobody wants to end a game they're losing, but it can't go on for ever: the reluctance fades.
   const rounds = st.turnNo / st.players.length;
@@ -76,7 +79,7 @@ function plan(st, p, v, W, pushes, foods) {
       const c = card(r);
       if (siteFits(c, v.dest, k)) out.push({ kind: 'research', card: r, at: k, i: prefix, gain: (c.fame + setHope(p, c, S)) * (W.scienceCards ?? 1) });
     }
-    if (m.photos[k]) out.push({ kind: 'photograph', at: k, i: prefix, gain: Math.max(photoFame(st, p, m.photos[k]), photoMoney(st, p, m.photos[k]) * W.money * 0.8) * W.photo * (has(p, 'wireless') ? 1.2 : 1) * (late > 0.85 && !has(p, 'wireless') ? 0.4 : 1) });
+    if (m.photos[k]) out.push({ kind: 'photograph', at: k, i: prefix, gain: S.photoRule === 2 ? photoFame(st, p, m.photos[k]) + m.photos[k] * W.money * 0.5 * (1 - late) : (S.photoRule === 1 ? photoFame(st, p, m.photos[k]) + photoMoney(st, p, m.photos[k]) * W.money * 0.7 * (1 - late) : Math.max(photoFame(st, p, m.photos[k]), photoMoney(st, p, m.photos[k]) * W.money * 0.8)) * W.photo * (has(p, 'wireless') ? 1.2 : 1) * (late > 0.85 && !has(p, 'wireless') ? 0.4 : 1) });
     if (depotAllowed(v.dest, k) && m.depots[k] === undefined) out.push({ kind: 'depot', at: k, i: prefix, gain: (W.depot + (has(p, 'soldered-fuel-cans') ? 1 : 0)) * (1 - late) + (p.goals[v.dest] ? 0.1 : v.depotGain ? v.depotGain(k) : 0.6) });
     return out;
   };
@@ -159,8 +162,8 @@ function bestTrip(st, p, W) {
   const [pu, fo] = symbols(st, p, playable(p));
   for (const d of DESTS) for (const at of landings(d)) {
     const w = shipIs(p, 'fram') && st.forecast[0][d] !== 'fair' ? 'calm' : st.forecast[0][d];
-    const v = { dest: d, at, crew: p.crew, captain: true, far: 1, first: true, primus: has(p, 'primus-stove') ? 2 : 0, heavy: w === 'ice',
-      supplies: Math.max(0, Math.min(shipCap(st, p), p.supplies + (w === 'fair' ? 1 : w === 'storm' ? -1 : 0)) ) + (has(p, 'goldners-tins') ? 4 : 0),
+    const v = { dest: d, at, crew: p.crew, captain: true, far: 1, first: true, primus: freeStart(p), heavy: w === 'ice',
+      supplies: Math.max(0, Math.min(shipCap(st, p), p.supplies + (w === 'fair' ? 1 : w === 'storm' ? -1 : 0)) ) + tinned(p),
       photoLeft: st.S.iceSpots.photograph - st.ice.photograph.length * 0.6, researchLeft: st.S.iceSpots.research - st.ice.research.length * 0.6, depotLeft: st.S.iceSpots.depot - st.ice.depot.length * 0.6 };
     const b = plan(st, p, v, W, pu, fo);
     if (!top || b.value > top.value) top = { ...b, dest: d, at };
@@ -175,7 +178,7 @@ function potential(st, p, W, only) {
     const total = MAPS[d].nodes[goalOf[d]].n;
     let far = 0;
     for (const at of landings(d)) {
-      const v = { dest: d, at, crew: p.crew, captain: false, far: 1, first: true, primus: has(p, 'primus-stove') ? 2 : 0, heavy: false, supplies: shipCap(st, p) + (has(p, 'goldners-tins') ? 3 : 0), photoLeft: 0, researchLeft: 0, depotLeft: 0 };
+      const v = { dest: d, at, crew: p.crew, captain: false, far: 1, first: true, primus: freeStart(p), heavy: false, supplies: shipCap(st, p) + tinned(p), photoLeft: 0, researchLeft: 0, depotLeft: 0 };
       far = Math.max(far, plan(st, p, v, W, 0, 0).reach);
     }
     sum += (st.S.goals[d][st.maps[d].finishers.length] ?? 0) * W.goal * (far / total) ** 1.5;
@@ -183,21 +186,21 @@ function potential(st, p, W, only) {
   return sum;
 }
 const levelValue = (st, p, k, W, late) => (p.skills[k] >= 5 ? -9 : W.level * W[k] * (1 - late) * (k === 'navigation' && [1, 4].includes(p.skills[k]) ? 1.35 : 1) + unlocks(st, p, k));
-const unlocks = (st, p, k) => p.hand.reduce((a, r) => { const c = card(r); return a + (c.track === k && c.level === p.skills[k] + 1 ? (c.deck === 'sci' ? 2.5 : TECH[c.id] * 0.35) : 0); }, 0);
+const unlocks = (st, p, k) => p.hand.reduce((a, r) => { const c = card(r); return a + (c.track === k && c.level === p.skills[k] + 1 ? (c.deck === 'sci' ? 2.5 : worth(c) * 0.35) : 0); }, 0);
 function pickSkill(st, p, W) { const late = stage(st); return [...SKILLS].sort((a, b) => levelValue(st, p, b, W, late) - levelValue(st, p, a, W, late))[0]; }
 const lecture = (st, p, W, late) => Object.fromEntries(p.photos.map((x, i) => [i, photoMoney(st, p, x.n) * W.money * (p.money < 3 ? 1.2 : 0.8) * (1 - late) > photoFame(st, p, x.n) ? 'money' : 'fame']));
-const lectureValue = (st, p, W, how) => p.photos.reduce((a, x, i) => a + (how[i] === 'fame' ? photoFame(st, p, x.n) : photoMoney(st, p, x.n) * W.money), 0);
+const lectureValue = (st, p, W, how) => st.S.photoRule === 2 ? (cash(p.money + sponsorPay(st, p) + p.photos.reduce((a, x) => a + x.n, 0), W) - cash(p.money, W)) * (1 - stage(st) * 0.6) * 1.45 : st.S.photoRule === 1 ? p.photos.reduce((a, x) => a + photoFame(st, p, x.n) + photoMoney(st, p, x.n) * W.money * 0.8 * (1 - stage(st) * 0.6), 0) : p.photos.reduce((a, x, i) => a + (how[i] === 'fame' ? photoFame(st, p, x.n) : photoMoney(st, p, x.n) * W.money), 0);
 const cash = (m, W) => { let v = 0; for (let i = 0; i < m; i++) v += W.money * Math.max(0.25, 1 - i * 0.07); return v; };
 
 function techValue(st, p, c, W, late) {
-  if (has(p, c.id) || shipIs(p, c.id) || (p.hand.filter((r) => card(r).id === c.id).length > 1)) return -5;
-  let v = TECH[c.id] * W.tech * (1 - late * 0.8);
+  if (repeats(p, c) || (p.hand.filter((r) => card(r).id === c.id).length > 1)) return -5;
+  let v = worth(c) * W.tech * (1 - late * 0.8);
   if (c.group === 'Ship') {
-    const holds = { nimrod: 6, gjoa: 5, discovery: 7, roosevelt: 8, fram: 10 }[c.id];
-    v = (holds - shipCap(st, p)) * 1.5 * (1 - late * 0.7) + (c.id === 'fram' ? 1 : 0);
+    const holds = SHIP_HOLDS[c.id];
+    v = (holds - shipCap(st, p)) * 1.5 * (1 - late * 0.7) + (c.id === 'fram' ? 1 : ['belgica', 'terra-nova'].includes(c.id) ? 2 : 0);
     if (v <= 0) return -5;
   }
-  if (['cinematograph', 'wireless'].includes(c.id)) v *= W.publicity / 0.65;
+  if (['cinematograph', 'wireless'].includes(fx(c))) v *= W.publicity / 0.65;
   if (['dip-circle'].includes(c.id)) v *= W.science;
   return v;
 }
@@ -224,7 +227,7 @@ function here(st, p, W) {
     return (memo[k] = Math.max(0, g) * W.chain);
   };
   const left = (k) => Math.max(0, spotCount(st, k) - st.ice[k].length);
-  return { depotGain, dest: t.dest, at: t.at, crew: p.free, captain: p.captain, far: t.far, first: !t.marched, primus: t.primus, heavy: t.heavy, supplies: p.supplies + (has(p, 'goldners-tins') ? 4 : 0), photoLeft: left('photograph'), researchLeft: left('research'), depotLeft: left('depot') };
+  return { depotGain, dest: t.dest, at: t.at, crew: p.free, captain: p.captain, far: t.far, first: !t.marched, primus: t.primus, heavy: t.heavy, supplies: p.supplies + tinned(p), photoLeft: left('photograph'), researchLeft: left('research'), depotLeft: left('depot') };
 }
 
 function marchStep(st, p, W) {
@@ -233,7 +236,7 @@ function marchStep(st, p, W) {
   const eat = () => {
     const r = p.hand.find((x) => card(x).spend === 'supply' && !playable(p).has(x)) ?? null;
     if (p.supplies >= shipCap(st, p)) return null;
-    if (has(p, 'goldners-tins')) return { type: 'tins' };
+    if (held(p, TINS).length) return { type: 'tins', card: held(p, TINS)[0] };
     return r && { type: 'spend', card: r };
   };
   if (P.facing) {
@@ -264,7 +267,7 @@ function marchStep(st, p, W) {
   }
   const to = path[0];
   if (P.peek && !P.moved && st.maps[t.dest].tiles[to] && !st.maps[t.dest].shown[to]) return { type: 'peek', node: to };
-  if (has(p, 'motor-sledge') && !P.freeSteps && !P.moved && (path.length > P.left + 1 || p.supplies < 2)) return { type: 'sledge' };
+  if (held(p, SLEDGES).length && !P.freeSteps && !P.moved && (path.length > P.left + 1 || p.supplies < 2)) return { type: 'sledge', card: held(p, SLEDGES)[0] };
   const c = stepCost(st, p, to);
   if (c.blocked) return { type: 'stop' };
   const depot = c.other !== null && c.other !== undefined && c.cost > 0 && (c.cost > 1 || p.supplies < b.need + 1);
@@ -294,7 +297,7 @@ function onIce(st, p, W, jitter) {
     const c = stepCost(st, p, b.path[0]);
     const cost = c.hidden ? c.min : c.cost;
     const depot = c.depot === 'own' || (c.other !== null && c.other !== undefined);
-    if (depot || cost <= p.supplies || fo || has(p, 'goldners-tins') || has(p, 'motor-sledge')) {
+    if (depot || cost <= p.supplies || fo || held(p, TINS).length || held(p, SLEDGES).length) {
       // With bad news known to be possible, camp first when crew are plentiful.
       if (!(c.hidden && p.supplies < 2 && b.camps > 0 && !depot)) return { type: 'place', spot: 'march' };
     }
@@ -338,7 +341,7 @@ function atHome(st, p, W, jitter) {
       let g;
       if (deck === 'tech') {
         const gap = c.track ? Math.max(0, c.level - p.skills[c.track]) : 0;
-        g = (techValue(st, p, c, W, late) * 0.7 + grow((q) => { if (c.group === 'Ship') q.ship = r; else q.tech.push(r); })) * (p.hand.some((x) => card(x).id === c.id) || has(p, c.id) ? 0 : gap === 0 ? 0.75 : gap === 1 ? 0.45 : gap === 2 ? 0.2 : 0.05);
+        g = (techValue(st, p, c, W, late) * 0.7 + grow((q) => { if (c.group === 'Ship') q.ship = r; else q.tech.push(r); })) * (p.hand.some((x) => card(x).id === c.id) || repeats(p, c) ? 0 : gap === 0 ? 0.75 : gap === 1 ? 0.45 : gap === 2 ? 0.2 : 0.05);
         if (c.group === 'Ship' && p.hand.some((x) => card(x).group === 'Ship')) g *= 0.2;
       } else {
         const gap = Math.max(0, c.level - p.skills.science - (has(p, 'dip-circle') ? 1 : 0));
@@ -355,7 +358,7 @@ function atHome(st, p, W, jitter) {
   }
   options.sort((a, b) => b.gain - a.gain);
   // Somebody about to end the game means time is short.
-  const threat = st.ending !== null || st.players.some((q) => q !== p && Object.keys(q.goals).length >= S.goalsToEnd - 1 && q.trip);
+  const threat = st.ending !== null || st.players.some((q) => q !== p && goalsDone(st, q) >= S.goalsToEnd - 1 && q.trip && (!S.sharedEnd || (!st.maps[q.trip.dest].finishers.length && MAPS[q.trip.dest].nodes[goalOf[q.trip.dest]].n - MAPS[q.trip.dest].nodes[q.trip.at].n <= 4)));
   // A weak expedition is worth waiting for; a goal within reach is not.
   // Stay while the next turn at home beats the average turn of the whole expedition.
   const patience = Math.max(0.3, base / (p.crew - p.free + p.crew + 2)) / W.patience + (trip.end === goalOf[trip.dest] && !p.goals[trip.dest] ? 0.5 : 0);

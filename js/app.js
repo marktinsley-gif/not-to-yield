@@ -25,6 +25,7 @@ let st = null, me = 0, undo = [], notes = [], botRng = null, timer = null, ended
 let net = null; // online: { role: 'host', table, friends: [{ name, kind, text }] } or { role: 'guest', room, code, ... }
 let prefs = { speed: 'normal', who: 'Amundsen', close: true, sound: true, name: '', ...store.get(PKEY) };
 let numbers = store.get(NKEY) ?? {};
+if (numbers.marketPrices?.length !== DEFAULTS.marketPrices.length) delete numbers.marketPrices; // from before the markets grew
 let view = 'act', tab = 'south', picked = null, heard = null, wasMine = false;
 const SPEED = { slow: 1500, normal: 650, instant: 0 };
 
@@ -42,7 +43,7 @@ function save() {
   store.set(KEY, snapshot());
 }
 
-setTimeout(() => CARDS.forEach((c) => { new Image().src = `img/cards/${c.art}`; }), 400); // so an enlarged card shows its picture at once
+setTimeout(() => CARDS.forEach((c) => { if (c.art) new Image().src = `img/cards/${c.art}`; }), 400); // so an enlarged card shows its picture at once
 
 // ---------- start screen ----------
 const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${n}</button>`).join('')}</div>`;
@@ -69,7 +70,7 @@ function startScreen(problem = '') {
 const seatIcon = ['red', 'blue', 'black', 'white'];
 const seatRow = (s, i, mine, tools) => `<li>${meeple(seatIcon[i], 30)}<span><b>${s.kind === 'bot' ? 'Computer player' : s.kind === 'empty' ? 'Nobody' : esc(s.name)}${mine ? ' (you)' : ''}</b><small>${s.kind === 'bot' ? 'A friend can take this seat' : s.kind === 'empty' ? 'Left out, unless a friend joins' : `${s.who}${s.kind === 'host' ? ', hosting' : ''}`}</small></span>${tools && (s.kind === 'bot' || s.kind === 'empty') ? `<button class="btn small" data-act="seat" data-v="${i}">${s.kind === 'bot' ? 'Leave empty' : 'Add computer'}</button>` : ''}</li>`;
 const LENGTHS = [[0, 'Full game'], [90, '90 turns each'], [45, '45 turns each']];
-const lengthText = (n) => (n ? `The game ends after ${n} turns each.` : 'The game ends when one player has reached all three goals. In tests between computer players that took about 170 turns each, so allow several hours.');
+const lengthText = (n) => (n ? `The game ends after ${n} turns each.` : 'The game ends when all three goals have been reached, by anyone. In tests between computer players that took about 165 turns each, so allow several hours.');
 function lobby() {
   clearTimeout(timer); st = null; X.keepAwake(true);
   const t = host() ? net.table : null, seats = t ? t.seats : net.seats, code = t ? t.code : net.code, up = t ? t.room?.up() : net.room?.up();
@@ -195,7 +196,7 @@ function play(i, a) {
   let next = G.applyAction(st, { ...a, player: i });
   const P = next.pending, q = next.players[i];
   // A March with nothing left to spend on it finishes by itself.
-  if (P.kind === 'march' && P.player === i && !P.facing && P.left < 1 && !q.hand.some((r) => card(r).spend === 'push') && !G.has(q, 'motor-sledge')) next = G.applyAction(next, { type: 'stop' });
+  if (P.kind === 'march' && P.player === i && !P.facing && P.left < 1 && !q.hand.some((r) => card(r).spend === 'push') && !G.held(q, G.SLEDGES).length) next = G.applyAction(next, { type: 'stop' });
   st = next;
   if (host()) { net.table.n++; if (undo.at(-1)?.by !== i || revealed(before, st)) undo = []; if (!revealed(before, st)) undo.push({ st: before, by: i }); }
   else { undo.push(before); if (undo.length > 12) undo.shift(); }
@@ -276,8 +277,8 @@ function what(k) {
   return {
     sponsors: `Gain ${G.sponsorPay(st, p)} money`, supplies: `Buy supplies for ${S.supplyPrice} money each`, techMarket: `Buy up to ${S.buyLimit} cards`, sciMarket: `Buy up to ${S.buyLimit} cards`,
     workshop: 'Play a technology card', training: `Pay ${S.trainingCost} money to go up 1 level`, recruitment: `Pay ${S.recruitCost} money for 1 more crew`, lecture: 'Turn photographs into fame or money', oddjobs: `Gain ${S.oddJobs} money`,
-    march: `Move up to ${S.marchByNavigation[p.skills.navigation] + (G.has(p, 'greenland-dogs') ? 1 : 0)}, paying supplies`, research: `Play a science card, or take a reading for ${S.readingFame} fame`, photograph: 'Take the photo token here',
-    depot: 'Leave a depot here', camp: `Gain ${pl(S.campSupplies + (G.has(p, 'snow-houses') ? 2 : 0), 'supply', 'supplies')}`,
+    march: `Move up to ${S.marchByNavigation[p.skills.navigation] + G.marchExtra(p)}, paying supplies`, research: `Play a science card, or take a reading for ${S.readingFame} fame`, photograph: 'Take the photo token here',
+    depot: 'Leave a depot here', camp: `Gain ${pl(G.campGain(st, p), 'supply', 'supplies')}`,
   }[k];
 }
 function spot(k) {
@@ -288,7 +289,9 @@ function spot(k) {
   const note = right && p.free && why ? why : ok && full ? 'Full, so your captain would go here.' : what(k);
   return `<button class="sp${ok ? ' ok' : ''}" data-act="spot" data-v="${k}" ${ok ? '' : 'disabled'}><span class="t">${icon(HOME_ICON[k])}${G.SPOT_NAMES[k]}</span><span class="w">${note}</span><span class="dots" aria-label="${pl(area.length, 'spot')} taken">${dots}</span></button>`;
 }
-const art = (c) => `<img src="img/cards/${c.art}" alt="" decoding="sync" style="object-position:${c.focus}">`;
+/** A card's picture, or a plain panel with its symbol until it has one. */
+const GROUP_ICON = { Ship: 'ship', 'Travel gear': 'march', 'Camp and food': 'camp', 'Instruments and press': 'publicity' };
+const art = (c) => !c.art ? `<span class="noart">${icon(c.fieldIcon ?? GROUP_ICON[c.group], 44)}</span>` : `<img src="img/cards/${c.art}" alt="" decoding="sync" style="object-position:${c.focus}">`;
 const badge = (c) => (c.track && c.level ? `<span class="lvb b-${c.track}" title="${cap(c.track)} ${c.level}" aria-label="${cap(c.track)} ${c.level}">${icon(c.track, 17)}${c.level}</span>` : '');
 const FIELD = Object.fromEntries(FIELDS.map((f) => [f, CARDS.find((c) => c.group === f)]));
 const whereText = (c) => (c.node ? `${MAPS[c.map].nodes[c.node].label} only` : c.map ? `Any ${MAPS[c.map].name} site` : 'Any research site');
@@ -308,7 +311,7 @@ function renderAct() {
     <button class="sail${turn && !p.free ? ' now' : ''}" data-act="home" ${turn ? '' : 'disabled'}>${icon('home', 34)}<span>Come home<small>${G.levelsDue(st, p) ? 'You have beaten your best, so a skill goes up.' : `You haven’t beaten your best of ${p.best[p.trip.dest] === 1 ? 'nothing yet' : `space ${p.best[p.trip.dest]}`} here.`}</small></span></button>${legend()}`;
   } else {
     el.innerHTML = `<div class="head"><h2>Home</h2>${crew}</div><div class="pair">${spot('sponsors')}${spot('supplies')}</div>
-    <div class="mk">${spot('techMarket')}<div class="cards5">${st.tech.market.map(mini).join('')}</div></div><div class="mk">${spot('sciMarket')}<div class="cards5">${st.sci.market.map(mini).join('')}</div></div>
+    <div class="mk">${spot('techMarket')}<div class="cards5${st.S.marketPrices.length === 10 ? " two" : ""}">${st.tech.market.map(mini).join('')}</div></div><div class="mk">${spot('sciMarket')}<div class="cards5${st.S.marketPrices.length === 10 ? " two" : ""}">${st.sci.market.map(mini).join('')}</div></div>
     <div class="pair">${['workshop', 'training', 'recruitment', 'lecture'].map(spot).join('')}</div>${spot('oddjobs')}
     <button class="sail${turn && !p.free ? ' now' : ''}" data-act="sail" ${turn ? '' : 'disabled'}>${icon('ship', 34)}<span>Set sail<small>Call back your crew and choose a landing.</small></span></button>`;
   }
@@ -405,12 +408,12 @@ function renderPrompt() {
     say = P.facing ? `${G.TERRAIN[st.maps[p.trip.dest].tiles[P.facing]]} ahead. It costs ${pl(G.stepCost(st, p, P.facing).cost, 'supply', 'supplies')} and you have ${p.supplies}. Going no further ends this March.` : `${P.drift ? 'The ice carries you' : 'March'}: ${pl(P.left, 'space')} left, ${pl(p.supplies, 'supply', 'supplies')}.`;
     btns = ss.filter((s) => !s.back).concat(ss.filter((s) => s.back)).flatMap((s) => (s.c.blocked ? [] : s.actions.map((a) => `<button class="btn${s.back ? '' : ' main'} small" data-act="do" data-a='${JSON.stringify(a.a)}' ${a.ok ? '' : 'disabled'}>${s.back ? 'Back to' : P.facing ? 'Go on to' : 'To'} ${s.name}: ${a.label}</button>`))).join('');
     if (P.peek && !P.moved) btns += ss.filter((s) => s.c.hidden).map((s) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'peek', node: s.to })}'>Balloon: look at ${s.name}</button>`).join('');
-    if (G.has(p, 'motor-sledge') && !P.facing && !P.drift) btns += `<button class="btn small" data-act="do" data-a='{"type":"sledge"}'>Use the Motor sledge</button>`;
+    if (!P.facing && !P.drift) btns += G.held(p, G.SLEDGES).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'sledge', card: r })}'>Use the ${esc(card(r).name)}</button>`).join('');
     btns += p.hand.filter((r) => card(r).spend === 'supply' ? p.supplies < G.shipCap(st, p) : card(r).spend === 'push' && !P.facing).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'spend', card: r })}'>Spend ${esc(card(r).name)}: ${card(r).spend === 'push' ? 'push' : 'supply'}</button>`).join('');
     btns += `<button class="btn small" data-act="do" data-a='{"type":"stop"}'>${P.moved ? 'Stop here' : 'Stay put'}</button>`;
   } else if (!p.free) { say = p.trip ? 'All your crew are placed. Come home.' : 'All your crew are placed. Set sail.'; btns = `<button class="btn main" data-act="${p.trip ? 'home' : 'sail'}">${p.trip ? 'Come home' : 'Set sail'}</button>`; }
   else say = p.trip ? `Your turn at ${placeName(p.trip.dest, p.trip.at)}: place a crew member, or come home.` : 'Your turn at home: place a crew member, or set sail.';
-  if (myTurn() && G.has(p, 'goldners-tins') && p.supplies < G.shipCap(st, p)) btns += `<button class="btn small" data-act="do" data-a='{"type":"tins"}'>Open Goldner’s tins</button>`;
+  if (myTurn() && p.supplies < G.shipCap(st, p)) btns += G.held(p, G.TINS).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'tins', card: r })}'>Open ${esc(card(r).name)}</button>`).join('');
   const own = st.log.findLastIndex((l) => l.p === me), news = listen(st.log.slice(own + 1)).slice(myTurn() && P.kind === 'turn' ? (net ? -4 : -3) : -2);
   el.innerHTML = `<div class="top"><div><p class="say">${say}</p></div>${back}</div>${news.length && P.kind !== 'march' ? `<ul class="since">${news.map((l) => `<li>${l.p === null ? '' : `${st.players[l.p].name} `}${esc(l.t)}</li>`).join('')}</ul>` : ''}${btns ? `<div class="row">${btns}</div>` : ''}`;
 }
@@ -540,7 +543,7 @@ function numbersDialog() {
   const S = settings();
   open('Change the numbers', `<p>These apply to your next new game. Lists go left to right, with commas.</p>${EDITABLE.map(([h, rows]) => `<h3>${h}</h3><div class="nums">${rows.map(([k, t]) => { const v = getPath(S, k); return `<label><span>${t}</span><input id="n-${k.replace('.', '-')}" data-num="${k}" value="${[v].flat().join(', ')}" inputmode="${Array.isArray(v) ? 'text' : 'numeric'}" class="${k in numbers ? 'ch' : ''}"></label>`; }).join('')}</div>`).join('')}`, '<button class="btn" data-act="resetnums">Put them all back</button><button class="btn main" data-act="savenums">Save</button>');
 }
-const TOP = { cardCopies: [1, 4], startCrew: [1, 12], maxCrew: [1, 14], blockedTiles: [0, 6], goalsToEnd: [1, 3], bestLevels: [0, 3], handLimit: [2, 12] };
+const TOP = { cardCopies: [1, 4], startCrew: [1, 12], maxCrew: [1, 14], blockedTiles: [0, 6], goalsToEnd: [1, 3], sharedEnd: [0, 1], photoRule: [0, 2], bestLevels: [0, 3], handLimit: [2, 12] };
 function saveNumbers() {
   const next = {};
   for (const el of dlg.querySelectorAll('[data-num]')) {
@@ -557,7 +560,7 @@ function help() {
   open('How to play', `<div class="rules"><p>You are a polar explorer. Prepare at home, sail, get as far as your crew and supplies allow, then come home stronger. <b>The most fame wins.</b></p>
   <h3>Your turn</h3><p>Do one thing: place a crew member on an action and carry it out, or set sail, or come home. Then the next player goes. Everyone sails and returns when they like.</p>
   <h3>Crew and blocking</h3><p>Your crew stay on their spots until you sail or come home, and nobody else can use a spot that’s taken. Your captain, the larger figure, can use an action that’s full. The app sends the captain only when a spot is full or nobody else is left.</p>
-  <h3>Actions at home</h3><table class="ref">${row('Sponsors', `Gain ${S.sponsorBase} money, plus ${S.sponsorPerPublicity} for each publicity level. ${n('sponsors')}.`)}${row('Supplies', `Buy as many as your ship holds, for ${S.supplyPrice} money each. ${n('supplies')}.`)}${row('Markets', `Buy up to ${S.buyLimit} cards for ${S.marketPrices.join(', ')} money by their place in the row. ${n('techMarket')} at each.`)}${row('Workshop', `Play a technology card, if you have the skill it needs. ${n('workshop')}.`)}${row('Training', `Pay ${S.trainingCost} money to raise a skill by 1. ${n('training')}.`)}${row('Recruitment', `Pay ${S.recruitCost} money for another crew member. ${n('recruitment')}.`)}${row('Lecture hall', `Turn photographs into fame or money. ${n('lecture')}.`)}${row('Odd jobs', `Gain ${S.oddJobs} money. Never full.`)}</table>
+  <h3>Actions at home</h3><table class="ref">${row('Sponsors', `Gain ${S.sponsorBase} money, plus ${S.sponsorPerPublicity} for each publicity level. ${n('sponsors')}.`)}${row('Supplies', `Buy as many as your ship holds, for ${S.supplyPrice} money each. ${n('supplies')}.`)}${row('Markets', `Buy up to ${S.buyLimit} cards for ${S.marketPrices[0]} to ${S.marketPrices.at(-1)} money by their place in the row. All levels are shuffled together. ${n('techMarket')} at each.`)}${row('Workshop', `Play a technology card, if you have the skill it needs. ${n('workshop')}.`)}${row('Training', `Pay ${S.trainingCost} money to raise a skill by 1. ${n('training')}.`)}${row('Recruitment', `Pay ${S.recruitCost} money for another crew member. ${n('recruitment')}.`)}${row('Lecture hall', `Turn photographs into fame or money. ${n('lecture')}.`)}${row('Odd jobs', `Gain ${S.oddJobs} money. Never full.`)}</table>
   <h3>Setting sail</h3><p>Choose a landing. The forecast shows the weather for the next four sailings, whoever makes them. Each time anyone sails, the cheapest card in each market leaves and the rest slide down.</p>
   <h3>Actions on the ice</h3><table class="ref">${row('March', `Move up to ${S.marchByNavigation[0]} to ${S.marchByNavigation[5]} spaces, depending on your navigation. Never full.`)}${row('Research', `Play a science card at a research site it allows, or take a reading for ${S.readingFame} fame. ${n('research')}.`)}${row('Photograph', `Take the photo token where you are. ${n('photograph')}.`)}${row('Build a depot', `Later, you enter this space for no supplies. ${n('depot')}.`)}${row('Make camp', `Gain ${pl(S.campSupplies, 'supply', 'supplies')}. Never full.`)}</table>
   <h3>Marching</h3><p>Each space costs 1 supply, plus extra for bad terrain: blizzard ${S.terrainExtra.blizzard}, crevasses ${S.terrainExtra.crevasses}, open water ${S.terrainExtra.water}. Terrain is hidden until somebody marches there. If it turns out bad, you can pay, or stay put and end your March. Some spaces in the Northwest Passage are blocked by ice.</p><p>You can use somebody else’s depot for no supplies, but it gives them ${S.depotFame} of your fame.</p>
@@ -565,7 +568,7 @@ function help() {
   <h3>Reading a science card</h3><p>The frame’s colour and the top icon show its kind. The dark tab shows where you can play it.</p><table class="ref">${FIELDS.map((f) => row(`<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 20)}</span>`, f)).join('')}${[[['any'], 'Any research site'], [['north'], 'Any North Pole site'], [['pass'], 'Any Northwest Passage site'], [['south'], 'Any South Pole site'], [['pin', 'south'], 'One place only, named on the card']].map(([k, t]) => row(`<span class="fld">${k.map((x) => icon(x, 20)).join(' ')}</span>`, t)).join('')}</table>
   <h3>Coming home</h3><p>If you went further than your own best at that destination, one skill of your choice goes up. Landing alone doesn’t count.</p>
   <h3>Fame for reaching a goal</h3><table class="ref">${['passage', 'north', 'south'].map((d) => row(MAPS[d].name, `${S.goals[d].slice(0, 4).join(', ')} for the first to the fourth player there`)).join('')}</table>
-  <h3>The end</h3><p>${S.turnLimit ? `When everyone has had ${S.turnLimit} turns, or one` : 'When one'} player has reached ${S.goalsToEnd === 3 ? 'all three goals' : pl(S.goalsToEnd, 'goal')}, players on the ice finish their expeditions. Players at home stop.</p></div>`);
+  <h3>The end</h3><p>${S.sharedEnd ? `The game ends at once when ${S.goalsToEnd === 3 ? 'all three goals have' : S.goalsToEnd === 1 ? 'one goal has' : `${S.goalsToEnd} of the goals have`} been reached, by anyone. Nobody takes another turn, even on the ice.${S.turnLimit ? ` If everyone has had ${S.turnLimit} turns first, players on the ice finish their expeditions and then it ends.` : ''}` : `${S.turnLimit ? `When everyone has had ${S.turnLimit} turns, or one` : 'When one'} player has reached ${S.goalsToEnd === 3 ? 'all three goals' : pl(S.goalsToEnd, 'goal')}, players on the ice finish their expeditions. Players at home stop.`} Photographs you haven’t used are worth nothing.</p></div>`);
 }
 const TOUR = [
   { view: 'act', sel: '.act .head', title: 'You are at home', text: 'Get ready for an expedition here. These show your money, your supplies and how many crew you have left to place.' },

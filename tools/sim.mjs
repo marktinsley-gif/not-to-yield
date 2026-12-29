@@ -30,6 +30,8 @@ for (let g = 0; g < N; g++) {
   if (!st.over) { add('unfinished', 1); console.log('unfinished', seed0 + g, st.players.map((p) => [p.fame, Object.keys(p.goals).length, p.trips]).join(' | ')); continue; }
   const f = st.players.map((p) => p.fame).sort((a, b) => b - a);
   add('win score', f[0]); add('last score', f[3]); add('margin', f[0] - f[1]);
+  if (process.env.EACH) console.log('GAME', st.players[0].turns, st.players.map((p) => p.trips).join(), st.players.map((p) => p.fame).join());
+  { const f = {}; for (const p of st.players) for (const r of p.reached) f[r.d] = Math.min(f[r.d] ?? 1e9, r.turn); for (const d in f) add('first at ' + d, f[d]); const o = Object.values(f).sort((a, b) => a - b); o.forEach((x, i) => add(`goals reached ${i + 1} by`, x)); }
   add('ender wins', st.winners.includes(st.ending) ? 1 : 0);
   for (const p of st.players) {
     add('turns', p.turns); add('trips', p.trips); add('goals', Object.keys(p.goals).length); add('fame', p.fame); add('crew', p.crew); add('money left', p.money); add('photos unused', p.photos.length);

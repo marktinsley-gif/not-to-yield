@@ -63,7 +63,6 @@ export function createGame({ seed, players, settings }) {
     const refs = [];
     for (const c of CARDS) if (c.deck === deck) for (let i = 1; i <= S.cardCopies; i++) refs.push(i === 1 ? c.id : `${c.id}#${i}`);
     shuffle(refs, rng);
-    refs.sort((a, b) => card(b).level - card(a).level); // drawn from the end: easiest first
     st[deck] = { deck: refs, market: [], discard: [] };
     refill(st, deck);
   }
@@ -96,24 +95,49 @@ function drawForecast(st) {
 function refill(st, deck) {
   const D = st[deck];
   while (D.market.length < st.S.marketPrices.length) {
-    if (!D.deck.length) { D.deck = shuffle(D.discard.splice(0), st.rng); if (!D.deck.length) return; }
-    D.market.push(D.deck.pop());
+    if (!D.deck.length) {
+      // Played cards never come back, so a long game would run dry: when few are left, another set joins in.
+      D.deck = D.discard.splice(0);
+      if (D.deck.length < 10) { D.sets = (D.sets ?? st.S.cardCopies) + 1; for (const c of CARDS) if (c.deck === deck) D.deck.push(`${c.id}#${D.sets}`); }
+      shuffle(D.deck, st.rng);
+    }
+    // Two copies of a card are never on show together, unless nothing else is left.
+    const i = D.deck.findLastIndex((r) => !D.market.some((x) => card(x).id === card(r).id));
+    D.market.push(...D.deck.splice(i < 0 ? D.deck.length - 1 : i, 1));
   }
 }
 
 function log(st, p, t, k = '') { st.logN = (st.logN ?? 0) + 1; st.log.push({ p, t, k, n: st.turnNo }); if (st.log.length > 900) st.log.shift(); }
 function fame(p, n, why) { const was = p.fame; p.fame = Math.max(0, p.fame + n); p.src[why] += p.fame - was; }
-export const has = (p, id) => p.tech.some((r) => card(r).id === id);
-const SHIP_HOLDS = { nimrod: 6, gjoa: 5, discovery: 7, roosevelt: 8, fram: 10 };
+/** Goals that count towards the end of the game, for this player. */
+export const goalsDone = (st, p) => (st.S.sharedEnd ? DESTS.filter((d) => st.maps[d].finishers.length).length : Object.keys(p.goals).length);
+/** What a card does: several cards can share one effect. */
+export const fx = (c) => c.fx ?? c.id;
+export const has = (p, id) => p.tech.some((r) => fx(card(r)) === id);
+/** How many cards in play have this effect: effects that are numbers add up. */
+export const count = (p, id) => p.tech.reduce((n, r) => n + (fx(card(r)) === id), 0);
+/** Effects that do nothing the second time. */
+const ONCE = ['rope-ladder', 'halkett-boat', 'netsilik-clothing', 'observation-balloon', 'wireless', 'dip-circle'];
+export const SHIP_HOLDS = { nimrod: 6, gjoa: 5, discovery: 7, roosevelt: 8, fram: 10, belgica: 5, aurora: 7, endurance: 8, 'terra-nova': 8, 'erebus-and-terror': 9 };
+/** Cards used once: extra spaces on a March, or supplies at any time. */
+export const SLEDGES = { 'motor-sledge': 3, 'motor-car': 2 };
+export const TINS = { 'goldners-tins': { n: 5, fame: 1 }, pemmican: { n: 3, fame: 0 } };
+export const held = (p, table) => p.tech.filter((r) => table[card(r).id]);
+export const marchExtra = (p) => count(p, 'greenland-dogs');
+export const firstExtra = (st, p, d) => count(p, 'skis') + (shipIs(p, 'roosevelt') && d === 'north' ? 2 : 0);
+export const campGain = (st, p) => st.S.campSupplies + 2 * count(p, 'snow-houses') + (shipIs(p, 'belgica') ? 2 : 0);
+export const freeStart = (p) => 2 * count(p, 'primus-stove');
 export const shipIs = (p, id) => !!p.ship && card(p.ship).id === id;
 export const shipCap = (st, p) => (p.ship ? SHIP_HOLDS[card(p.ship).id] : st.S.startShip);
 function supply(st, p, n) { const was = p.supplies; p.supplies = Math.max(0, Math.min(shipCap(st, p), p.supplies + n)); return p.supplies - was; }
-export const sponsorPay = (st, p) => st.S.sponsorBase + st.S.sponsorPerPublicity * p.skills.publicity + (has(p, 'printing-press') ? 2 : 0);
-export const photoFame = (st, p, n) => n + st.S.photoFameByPublicity[p.skills.publicity] + (has(p, 'cinematograph') ? 1 : 0);
-export const photoMoney = (st, p, n) => n * st.S.photoMoneyTimes + (has(p, 'cinematograph') ? 2 : 0);
+export const sponsorPay = (st, p) => st.S.sponsorBase + st.S.sponsorPerPublicity * p.skills.publicity + 2 * count(p, 'printing-press');
+export const photoFame = (st, p, n) => n + st.S.photoFameByPublicity[p.skills.publicity] + count(p, 'cinematograph');
+export const photoMoney = (st, p, n) => n * st.S.photoMoneyTimes + 2 * count(p, 'cinematograph');
 export const meetsLevel = (p, c) => !c.track || p.skills[c.track] >= c.level;
 /** Can this technology card be played now? A second copy of one already working would do nothing. */
-export const canPlayTech = (p, c) => c.deck === 'tech' && meetsLevel(p, c) && !has(p, c.id) && !shipIs(p, c.id);
+export const canPlayTech = (p, c) => c.deck === 'tech' && meetsLevel(p, c) && !repeats(p, c);
+/** Would this card add nothing to what is already in play? */
+export const repeats = (p, c) => shipIs(p, c.id) || p.tech.some((r) => card(r).id === c.id) || (ONCE.includes(fx(c)) && has(p, fx(c)));
 export const canResearch = (p, c) => p.skills.science + (has(p, 'dip-circle') ? 1 : 0) >= c.level;
 export const spotCount = (st, spot) => st.S.spots[spot] ?? st.S.iceSpots[spot] ?? Infinity;
 export const extraFor = (st, p, t) => {
@@ -185,7 +209,7 @@ export function play(st, a) {
   const p = st.players[st.pending.player];
   if (a.player !== undefined && a.player !== p.id) no('It is not your turn.');
   if (a.type === 'spend') return spend(st, p, a);
-  if (a.type === 'tins') return tins(st, p);
+  if (a.type === 'tins') return tins(st, p, a);
   const kind = st.pending.kind;
   if (kind === 'march') return marching(st, p, a);
   if (kind === 'reveal') {
@@ -218,14 +242,14 @@ function spend(st, p, a) {
   log(st, p.id, `spends ${c.name} for ${{ push: `${st.S.spendPush} more space`, supply: `${st.S.spendSupply} supply`, money: `${st.S.spendMoney} money` }[c.spend]}.`);
 }
 
-function tins(st, p) {
-  const i = p.tech.findIndex((r) => card(r).id === 'goldners-tins');
-  if (i < 0) no('You don’t have Goldner’s tins.');
+function tins(st, p, a) {
+  const ref = a.card ?? held(p, TINS)[0], i = p.tech.indexOf(ref), T = i >= 0 && TINS[card(ref).id];
+  if (!T) no('You have no food to open.');
   if (p.supplies >= shipCap(st, p)) no('Your ship is full.');
   st.tech.discard.push(...p.tech.splice(i, 1));
-  const n = supply(st, p, 5);
-  fame(p, -1, 'other');
-  log(st, p.id, `opens Goldner’s tins for ${n} supplies and loses 1 fame.`);
+  const n = supply(st, p, T.n);
+  if (T.fame) fame(p, -T.fame, 'other');
+  log(st, p.id, `opens ${card(ref).name} for ${n} ${n === 1 ? 'supply' : 'supplies'}${T.fame ? ` and loses ${T.fame} fame` : ''}.`);
 }
 
 function takeCrew(st, p, spot) {
@@ -254,7 +278,7 @@ function place(st, p, a) {
   } else if (a.spot === 'workshop') {
     if (!p.hand.includes(a.card) || card(a.card).deck !== 'tech') no('Choose a technology card from your hand.');
     if (!meetsLevel(p, card(a.card))) no(`You need ${card(a.card).track} ${card(a.card).level}.`);
-    if (!canPlayTech(p, card(a.card))) no('You already have that card in play.');
+    if (!canPlayTech(p, card(a.card))) no('You already have a card in play that does this.');
   } else if (a.spot === 'training') {
     if (!SKILLS.includes(a.skill) || p.skills[a.skill] >= 5) no('Choose a skill below level 5.');
   } else if (a.spot === 'lecture') checkPhotos(p, a.photos, true);
@@ -284,8 +308,8 @@ function place(st, p, a) {
     case 'workshop': {
       const c = card(a.card);
       p.hand.splice(p.hand.indexOf(a.card), 1);
-      if (c.group === 'Ship') { if (p.ship) st.tech.discard.push(p.ship); p.ship = a.card; p.supplies = Math.min(p.supplies, shipCap(st, p)); } else p.tech.push(a.card);
-      log(st, p.id, `plays ${c.name}.`);
+      if (c.group === 'Ship') { if (p.ship) st.tech.discard.push(p.ship); p.ship = a.card; p.supplies = Math.min(p.supplies, shipCap(st, p)); } else if (c.id === 'the-paying-guest') { p.money += 5; st.tech.discard.push(a.card); } else p.tech.push(a.card);
+      log(st, p.id, `plays ${c.name}${c.id === 'the-paying-guest' ? ' for 5 money' : ''}.`);
       break;
     }
     case 'training': p.money -= S.trainingCost; p.skills[a.skill]++; log(st, p.id, `trains to ${a.skill} ${p.skills[a.skill]}.`); break;
@@ -294,8 +318,8 @@ function place(st, p, a) {
     case 'march': {
       const first = !t.marched;
       t.marched = true;
-      let left = S.marchByNavigation[p.skills.navigation] + (has(p, 'greenland-dogs') ? 1 : 0);
-      if (first) left += (has(p, 'skis') ? 1 : 0) + (shipIs(p, 'roosevelt') && t.dest === 'north' ? 2 : 0);
+      let left = S.marchByNavigation[p.skills.navigation] + marchExtra(p);
+      if (first) left += firstExtra(st, p, t.dest);
       st.pending = { player: p.id, kind: 'march', left, freeSteps: 0, facing: null, moved: 0, from: t.at, peek: has(p, 'observation-balloon') };
       return;
     }
@@ -304,7 +328,7 @@ function place(st, p, a) {
       const c = card(a.card);
       p.hand.splice(p.hand.indexOf(a.card), 1);
       p.science.push(a.card);
-      const bonus = shipIs(p, 'discovery') && !t.scienceDone ? 2 : 0;
+      const bonus = (shipIs(p, 'discovery') || shipIs(p, 'terra-nova')) && !t.scienceDone ? 2 : 0;
       t.scienceDone = true;
       fame(p, c.fame + bonus, 'science');
       log(st, p.id, `publishes ${c.name} for ${c.fame + bonus} fame.`, 'big');
@@ -312,18 +336,20 @@ function place(st, p, a) {
       if (sets > p.sets) { p.sets = sets; fame(p, S.setFame, 'sets'); log(st, p.id, `completes a set of all four sciences for ${S.setFame} fame.`, 'big'); }
       if (c.id === 'bagpipes-for-a-penguin') p.money += 2;
       if (c.id === 'cape-york-meteorite') p.money += 3;
-      if (c.id === 'drifting-ice' && t.at !== goalOf[t.dest]) { st.pending = { player: p.id, kind: 'march', left: 1, freeSteps: 1, facing: null, moved: 0, from: t.at, peek: false, drift: true }; return; }
-      if (c.id === 'rae-strait' && Object.keys(m.tiles).some((k) => !m.shown[k])) { st.pending = { player: p.id, kind: 'reveal' }; return; }
+      if (c.id === 'parliaments-prize') p.money += 4;
+      if (c.id === 'musk-oxen') supply(st, p, 2);
+      if (fx(c) === 'drifting-ice' && t.at !== goalOf[t.dest]) { st.pending = { player: p.id, kind: 'march', left: 1, freeSteps: 1, facing: null, moved: 0, from: t.at, peek: false, drift: true }; return; }
+      if (fx(c) === 'rae-strait' && Object.keys(m.tiles).some((k) => !m.shown[k])) { st.pending = { player: p.id, kind: 'reveal' }; return; }
       break;
     }
-    case 'photograph': p.photos.push({ n: m.photos[t.at], where: placeName(t.dest, t.at) }); delete m.photos[t.at]; log(st, p.id, `photographs ${placeName(t.dest, t.at)}.`); break;
+    case 'photograph': { const n = m.photos[t.at], f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); delete m.photos[t.at]; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
     case 'depot': {
       m.depots[t.at] = p.id;
       const got = has(p, 'soldered-fuel-cans') ? supply(st, p, 2) : 0;
       log(st, p.id, `builds a depot at ${placeName(t.dest, t.at)}${got ? ` and takes ${got} supplies` : ''}.`);
       break;
     }
-    case 'camp': { const n = supply(st, p, S.campSupplies + (has(p, 'snow-houses') ? 2 : 0)); log(st, p.id, `makes camp for ${n} ${n === 1 ? 'supply' : 'supplies'}.`); break; }
+    case 'camp': { const n = supply(st, p, campGain(st, p)), f = count(p, 'theatre-on-the-ice'); if (f) fame(p, f, 'other'); log(st, p.id, `makes camp for ${n} ${n === 1 ? 'supply' : 'supplies'}${f ? ` and ${f} fame` : ''}.`); break; }
   }
   endTurn(st);
 }
@@ -334,8 +360,9 @@ function checkPhotos(p, ph, some) {
   if (list.some(([i, how]) => !p.photos[i] || !['fame', 'money'].includes(how))) no('Choose fame or money for each photograph.');
 }
 function cashPhotos(st, p, ph, verb) {
-  let f = 0, m = 0;
-  for (const [i, how] of Object.entries(ph)) { const n = p.photos[i].n; if (how === 'fame') f += photoFame(st, p, n); else m += photoMoney(st, p, n); }
+  const R = st.S.photoRule;
+  let f = 0, m = R === 2 ? sponsorPay(st, p) : 0;
+  for (const [i, how] of Object.entries(ph)) { const n = p.photos[i].n; if (R === 1) { f += photoFame(st, p, n); m += photoMoney(st, p, n); } else if (R === 2) m += n; else if (how === 'fame') f += photoFame(st, p, n); else m += photoMoney(st, p, n); }
   p.photos = p.photos.filter((_, i) => !ph[i]);
   fame(p, f, 'photos');
   p.money += m;
@@ -346,12 +373,12 @@ function marching(st, p, a) {
   const P = st.pending, t = p.trip, m = st.maps[t.dest];
   if (a.type === 'stop') { if (!P.moved) log(st, p.id, 'stays put.'); return finishMarch(st, p); }
   if (a.type === 'sledge') {
-    const i = p.tech.findIndex((r) => card(r).id === 'motor-sledge');
-    if (i < 0) no('You don’t have the Motor sledge.');
-    if (P.drift || P.facing) no('Use the Motor sledge before you choose a space.');
+    const ref = a.card ?? held(p, SLEDGES)[0], i = p.tech.indexOf(ref), n = i >= 0 && SLEDGES[card(ref).id];
+    if (!n) no('You don’t have that.');
+    if (P.drift || P.facing) no(`Use the ${card(ref).name} before you choose a space.`);
     st.tech.discard.push(...p.tech.splice(i, 1));
-    P.left += 3; P.freeSteps += 3;
-    return log(st, p.id, 'starts the Motor sledge: 3 more spaces for no supplies.');
+    P.left += n; P.freeSteps += n;
+    return log(st, p.id, `starts the ${card(ref).name}: ${n} more spaces for no supplies.`);
   }
   if (a.type === 'peek') {
     if (!P.peek || P.moved || !NEXT[t.dest][t.at].includes(a.node) || !m.tiles[a.node] || m.shown[a.node]) no('You can’t look there.');
@@ -393,8 +420,14 @@ function marching(st, p, a) {
     p.reached.push({ d: t.dest, turn: p.turns, trip: p.trips });
     fame(p, f, 'goals');
     log(st, p.id, `reaches the ${MAPS[t.dest].name} for ${f} fame!`, 'goal');
-    if (Object.keys(p.goals).length >= st.S.goalsToEnd && st.ending === null) {
+    if (goalsDone(st, p) >= st.S.goalsToEnd && st.ending === null) {
       st.ending = p.id;
+      if (st.S.sharedEnd) {
+        // Goals reached by anyone: the game stops there and then, even for players on the ice.
+        p.turns++; st.turnNo++;
+        log(st, null, st.S.goalsToEnd === 3 ? 'All three goals have now been reached, so the game ends.' : `${st.S.goalsToEnd} of the goals ${st.S.goalsToEnd === 1 ? 'has' : 'have'} now been reached, so the game ends.`, 'goal');
+        return finish(st);
+      }
       log(st, p.id, `has reached ${st.S.goalsToEnd === 1 ? 'a goal' : `${st.S.goalsToEnd} goals`}. Players on the ice finish their expeditions, then the game ends.`, 'goal');
     }
   }
@@ -417,7 +450,7 @@ function sail(st, p, a) {
   if (!DESTS.includes(a.dest) || !landings(a.dest).includes(a.at)) no('Choose a landing.');
   clearCrew(st, p);
   p.trips++;
-  p.trip = { dest: a.dest, at: a.at, far: 1, spaces: 0, heavy: false, marched: false, scienceDone: false, primus: has(p, 'primus-stove') ? 2 : 0 };
+  p.trip = { dest: a.dest, at: a.at, far: 1, spaces: 0, heavy: false, marched: false, scienceDone: false, primus: freeStart(p) };
   const w = st.forecast[0][a.dest];
   let note = '';
   if (w === 'fair') note = supply(st, p, 1) ? ', and gains 1 supply' : ', but the ship is already full';
@@ -480,6 +513,10 @@ function nextPlayer(st) {
     st.pending = { player: q.id, kind: 'turn' };
     return;
   }
+  finish(st);
+}
+
+function finish(st) {
   st.over = true;
   st.pending = { player: null, kind: 'over' };
   const top = Math.max(...st.players.map((q) => q.fame));

@@ -5,7 +5,7 @@
 //
 // For local tests, ?peerserver=host:port points at a private PeerJS server.
 
-export const PROTOCOL = 1; // raise this whenever the rules, the maps or these messages change
+export const PROTOCOL = 2; // raise this whenever the rules, the maps or these messages change
 const PREFIX = 'not-to-yield-table-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BEAT_MS = 4000; // both ends say "still here" this often: a page that dies sends no goodbye
@@ -111,7 +111,8 @@ export function cleanAction(a) {
     case 'spend': return word(a.card) ? { ...o, card: a.card } : null;
     case 'step': return word(a.to) ? { ...o, to: a.to, ...(a.depot === true ? { depot: true } : {}) } : null;
     case 'peek': case 'reveal': return word(a.node) ? { ...o, node: a.node } : null;
-    case 'stop': case 'sledge': case 'tins': return o;
+    case 'stop': return o;
+    case 'sledge': case 'tins': return a.card === undefined ? o : word(a.card) ? { ...o, card: a.card } : null;
     default: return null;
   }
 }

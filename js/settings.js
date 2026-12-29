@@ -12,7 +12,7 @@ export const DEFAULTS = {
   startShip: 4,
   maxCrew: 8,
   handLimit: 6,
-  cardCopies: 2, // the drafted set is half the size the real decks will need
+  cardCopies: 1, // when a deck runs low, another set of its cards is shuffled in
   // Home
   spots: { sponsors: 3, supplies: 3, techMarket: 2, sciMarket: 2, workshop: 2, training: 2, recruitment: 1, lecture: 1 },
   sponsorBase: 3,
@@ -21,7 +21,7 @@ export const DEFAULTS = {
   trainingCost: 3,
   recruitCost: 4,
   oddJobs: 1,
-  marketPrices: [1, 2, 3, 4, 5],
+  marketPrices: [1, 1, 2, 2, 3, 3, 4, 4, 5, 5], // one card on show for each price
   buyLimit: 2,
   spendSupply: 1,
   spendMoney: 2,
@@ -45,9 +45,11 @@ export const DEFAULTS = {
   photoNumbers: { near: 2, middle: 3, far: 4, furthest: 5 }, // spaces 2-5, 6-9, 10-13, 14 and beyond
   photoFameByPublicity: [0, 0, 1, 1, 2, 2],
   photoMoneyTimes: 2,
+  photoRule: 0, // 0: a lecture pays fame or money; 1: both; 2: fame when taken, and a lecture pays like sponsors plus the numbers
   // Fame for reaching a goal, 1st to 4th player
   goals: { passage: [14, 9, 6, 4], north: [20, 13, 8, 5], south: [26, 17, 11, 7] },
   goalsToEnd: 3,
+  sharedEnd: 1, // 1: goals reached by anyone count towards the end; 0: one player must reach them all
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
   // The level gained for beating your personal best
   bestLevels: 1,
@@ -57,7 +59,7 @@ export const DEFAULTS = {
 export const EDITABLE = [
   ['Starting position', [
     ['startMoney', 'Money'], ['startSupplies', 'Supplies'], ['startCrew', 'Crew, with the captain'], ['startShip', 'Supplies the first ship holds'],
-    ['maxCrew', 'Most crew you can have'], ['handLimit', 'Hand limit'], ['cardCopies', 'Copies of each card'],
+    ['maxCrew', 'Most crew you can have'], ['handLimit', 'Hand limit'], ['cardCopies', 'Copies of each card at the start'],
   ]],
   ['Spots at home', [
     ['spots.sponsors', 'Sponsors'], ['spots.supplies', 'Supplies'], ['spots.techMarket', 'Technology market'], ['spots.sciMarket', 'Science market'],
@@ -82,7 +84,7 @@ export const EDITABLE = [
     ['photoNumbers.near', 'Token on spaces 2 to 5'], ['photoNumbers.middle', 'Token on spaces 6 to 9'], ['photoNumbers.far', 'Token on spaces 10 to 13'],
     ['photoNumbers.furthest', 'Token on spaces 14 and beyond'], ['photoFameByPublicity', 'Extra fame, publicity 0 to 5'], ['photoMoneyTimes', 'Money for each number on the token'],
   ]],
-  ['Length and levels', [['goalsToEnd', 'Goals one player needs to end the game'], ['turnLimit', 'Turns each before the game ends (0 for no limit)'], ['bestLevels', 'Levels for beating your best']]],
+  ['Length and levels', [['goalsToEnd', 'Goals reached to end the game'], ['sharedEnd', 'Who must reach them: 1 for anyone, 0 for one player'], ['turnLimit', 'Turns each before the game ends (0 for no limit)'], ['bestLevels', 'Levels for beating your best']]],
 ];
 
 export const getPath = (o, path) => path.split('.').reduce((a, k) => a?.[k], o);

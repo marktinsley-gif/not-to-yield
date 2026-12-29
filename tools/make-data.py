@@ -30,18 +30,27 @@ t+='};\n'
 open(ROOT+'/js/maps.js','w').write(t)
 slug=lambda s:re.sub(r'[^a-z]+','-',s.lower().replace('ø','o').replace('’','')).strip('-')
 C=json.load(open('/mnt/project-files/cards/cards.json'))
+seen={c['name'] for c in C}
+C+=[c for c in json.load(open('/mnt/project-files/cards/new-cards.json')) if c['name'] not in seen]  # the second forty; pictures follow
 ART={a['name']:a for a in json.load(open('/mnt/project-files/cards/finished/app/card-art.json'))}  # the pictures themselves are copied to img/cards/
-assert set(ART)=={c['name'] for c in C}
+assert set(ART)<={c['name'] for c in C}; print('no picture yet:',len(C)-len(ART))
+LOOK={a['field']:(a['colour'],a['fieldIcon']) for a in ART.values() if a.get('field')}
 rows=[]
 for c in C:
-    c=dict(c); c.pop('source');c.pop('check');c.pop('where'); c['id']=slug(c['name']); c['deck']='tech' if c['deck']=='Technology' else 'sci'
+    c=dict(c); c.pop('source');c.pop('check');c.pop('where'); c['id']=slug(c['name']); like,new=c.pop('like',''),c.pop('new','')
+    if like and not new: c['fx']=slug(like)  # works exactly like this card
+    c['deck']='tech' if c['deck']=='Technology' else 'sci'
     if c.get('map'): c['map']={'South Pole':'south','North Pole':'north','Northwest Passage':'passage'}[c['map']]
     if c.get('stop'):
         c['node']=next(k for k,v in M[c['map']]['nodes'].items() if v.get('label')==c['stop']); assert M[c['map']]['nodes'][c['node']].get('site')
     if c['deck']=='tech': c.pop('fame')
-    a=ART[c['name']]; c.update(history=a['history'],art=a['file'],focus=a['focus'],credit=a['credit'],colour=a.get('colour'),fieldIcon=a.get('fieldIcon'),places=a.get('locationIcons'))
+    a=ART.get(c['name'])
+    if a: c.update(history=a['history'],art=a['file'],focus=a['focus'],credit=a['credit'])
+    if c['deck']=='sci':
+        c['colour'],c['fieldIcon']=LOOK[c['group']]; m={'south':'south','north':'north','passage':'pass'}.get(c.get('map'),'any'); c['places']=['pin',m] if c.get('node') else [m]
+        assert not a or c['places']==a['locationIcons'],c['name']
     rows.append({k:v for k,v in c.items() if v not in (None,'')})
     print(c['id'],end=' ')
-open(ROOT+'/js/cards.js','w').write('// The 40 drafted cards (cards/cards.json) with their pictures (cards/finished/app/card-art.json).\nexport const CARDS = [\n'+''.join(' '+js(r)+',\n' for r in rows)+'];\n')
+open(ROOT+'/js/cards.js','w').write('// The drafted cards (cards/cards.json and new-cards.json) with their pictures (cards/finished/app/card-art.json).\nexport const CARDS = [\n'+''.join(' '+js(r)+',\n' for r in rows)+'];\n')
 I=json.load(open('/mnt/project-files/cards/finished/app/card-art-2.json'))['icons']
 open(ROOT+'/js/card-icons.js','w').write('// Field and location icons for the science cards (cards/finished/app/card-art-2.json).\nexport const CARD_ICONS = '+json.dumps(I,ensure_ascii=False,indent=1)+';\n')
