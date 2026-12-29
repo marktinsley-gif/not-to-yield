@@ -21,6 +21,13 @@ export const PHOTOS = {
   "w": 800,
   "h": 600
  },
+ "passage-qmg": {
+  "title": "A summer evening aboard",
+  "history": "Amundsen’s men on the deck of the Gjøa. In August 1905 the little ship picked her way through this shallow gulf, which he named after Queen Maud of Norway.",
+  "credit": "Photograph from Amundsen’s Gjøa expedition, printed 1909",
+  "w": 684,
+  "h": 513
+ },
  "passage-cam": {
   "title": "Spearing fish",
   "history": "The Copper Inuit are the people of this coast. Here a group wades into the shallows to spear trout.",
