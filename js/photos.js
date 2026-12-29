@@ -21,6 +21,20 @@ export const PHOTOS = {
   "w": 800,
   "h": 600
  },
+ "passage-mer": {
+  "title": "Sledges leave the Investigator",
+  "history": "The ice of Mercy Bay never let this ship go. On 15 April 1853 Lieutenant Cresswell led a sledge party away from her, and the rest of the crew soon followed.",
+  "credit": "Lithograph after Lt S. G. Cresswell, 1854",
+  "w": 800,
+  "h": 600
+ },
+ "passage-nel": {
+  "title": "The bold headland",
+  "history": "Cresswell sketched these cliffs from HMS Investigator on 7 September 1850, the day Captain McClure named Nelson Head.",
+  "credit": "Lithograph after Lt S. G. Cresswell, 1854",
+  "w": 800,
+  "h": 600
+ },
  "passage-qmg": {
   "title": "A summer evening aboard",
   "history": "Amundsen’s men on the deck of the Gjøa. In August 1905 the little ship picked her way through this shallow gulf, which he named after Queen Maud of Norway.",
