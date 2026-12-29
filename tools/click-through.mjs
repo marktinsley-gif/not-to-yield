@@ -24,7 +24,7 @@ while (n++ < max && Date.now() - t0 < 90000) {
       if (go && Math.random() < 0.7) { go.click(); return ['confirm ' + t, over]; }
       const o = any(q('#dlg [data-act=set],#dlg [data-act=one],#dlg [data-act=mark],#dlg [data-act=do]'));
       if (o) { o.click(); return ['pick ' + t, over]; }
-      (go ?? q('#dlg [data-act=close]')[0]).click(); return ['close ' + t, over];
+      (go ?? q('#dlg [data-act=close],#dlg [data-act=tomap]')[0]).click(); return ['close ' + t, over];
     }
     const doo = q('.prompt [data-act=do]'), main = q('.prompt [data-act=home],.prompt [data-act=sail]');
     if (doo.length) { const f = doo.filter((x) => /main/.test(x.className)); const x = any(f.length && Math.random() < 0.8 ? f : doo); const l = x.textContent; x.click(); return ['march ' + l.replace(/[^:]*: ?/, ''), over]; }

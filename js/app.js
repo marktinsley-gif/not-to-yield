@@ -215,7 +215,7 @@ function newGame() {
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   begin();
 }
-function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); else if (marching() && (st.pending.facing || st.pending.moved)) marchPop(null); }
+function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); else { asked = null; if (marching() && (st.pending.facing || st.pending.moved)) marchPop(null); else askNow(); } }
 function resume(d) { ({ st, me } = d); notes = d.notes ?? []; undo = d.undo ?? []; ended = st.over; heard = null; net = null; begin(); }
 
 // ---------- playing ----------
@@ -229,7 +229,7 @@ function follow(before) {
   const was = before.players[me], now = mine(), wasMarch = before.pending.kind === 'march' && before.pending.player === me, isMarch = st.pending.kind === 'march' && st.pending.player === me;
   if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = 'act'; } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = 'act';
 }
-function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
+function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); askNow(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
 /** Sounds, and a sign that it's your turn. */
 function noise() {
   const n = st.logN ?? 0, mineNow = myTurn() && !st.over, lines = heard !== null && n > heard && n - heard < 20 ? st.log.slice(heard - n) : [];
@@ -376,6 +376,7 @@ const cardChoice = (r, a, small) => choice(a, `${a.type === 'spend' ? 'Spend' : 
 const foodChoices = (p) => (p.supplies >= G.shipCap(st, p) ? [] : [
   ...p.hand.filter((r) => card(r).spend === 'supply').map((r) => cardChoice(r, { type: 'spend', card: r }, `Take ${pl(st.S.spendSupply, 'supply', 'supplies')}. The card is discarded.`)),
   ...G.held(p, G.TINS).map((r) => cardChoice(r, { type: 'tins', card: r }, `Take up to ${G.TINS[card(r).id].n} supplies. It works once.`))]);
+const scene = (art, at, say) => `<div class="hazard low"><img src="img/cards/${art}.jpg" alt="" style="object-position:${at}"></div><p><b>${say}</b></p>`;
 function popUp(html, live) { open(...html); D = live ? { kind: 'march' } : null; }
 /** Something hard is in the way. known: it was already face up, so choosing another way is still possible. */
 function obstaclePop(to, known) {
@@ -409,16 +410,16 @@ function marchPop(before) {
     else if (more > 0) fact(icon('push', 30), `You gain ${pl(more, 'more space', 'more spaces')}${P.freeSteps ? `, and ${pl(P.freeSteps, 'space')} will cost no supplies` : ''}.`);
     if (food > 0) fact(icon('supply', 30), `You take ${pl(food, 'supply', 'supplies')}. You have ${p.supplies}.`);
   }
-  const ss = steps(), on = ss.filter((s) => !s.back && !s.c.blocked), can = on.some((s) => s.actions.some((a) => a.ok)), stay = choice({ type: 'stop' }, 'End turn', P.moved || P.again ? `Stay at ${spaceName(d, t.at)}.` : `Stay at ${spaceName(d, t.at)} without marching.`, { big: !can });
-  const go = can ? on.flatMap((s) => s.actions.map((a) => choice(a.a, `March on to ${spaceName(d, s.to)}${whichWay(t, s.to)}`, `${cap(a.label)}${!s.c.hidden && s.c.tile && s.c.tile !== 'clear' ? `, ${G.TERRAIN[s.c.tile].toLowerCase()}` : ''}`, { off: !a.ok, big: a.ok && on.length === 1 && a === s.actions[0] }))) : [];
+  const ss = steps(), on = ss.filter((s) => !s.back && !s.c.blocked), can = on.some((s) => s.actions.some((a) => a.ok)), stay = choice({ type: 'stop' }, P.moved || P.again ? 'End turn' : 'Stay put and end your turn', P.moved || P.again ? `Stay at ${spaceName(d, t.at)}.` : `Stay at ${spaceName(d, t.at)} without marching.`, { big: !can });
+  const go = can ? on.flatMap((s) => s.actions.map((a) => choice(a.a, `March ${P.moved || P.again ? 'on ' : ''}to ${spaceName(d, s.to)}${whichWay(t, s.to)}`, `${cap(a.label)}${!s.c.hidden && s.c.tile && s.c.tile !== 'clear' ? `, ${G.TERRAIN[s.c.tile].toLowerCase()}` : ''}`, { off: !a.ok, big: a.ok && on.length === 1 && a === s.actions[0] }))) : [];
   const back = P.left < 1 ? [] : ss.filter((s) => s.back && !s.c.blocked).flatMap((s) => s.actions.map((a) => choice(a.a, `March back to ${spaceName(d, s.to)}`, cap(a.label), { off: !a.ok })));
-  const extra = [...(P.drift ? [] : G.held(p, G.SLEDGES).map((r) => cardChoice(r, { type: 'sledge', card: r }, `March ${G.SLEDGES[card(r).id]} more spaces for no supplies. It works once.`))),
+  const extra = [...(P.peek && !P.moved ? ss.filter((s) => s.c.hidden).map((s) => choice({ type: 'peek', node: s.to }, `Look ahead at ${spaceName(d, s.to)}${whichWay(t, s.to)}`, 'Turn its tile face up before you choose.')) : []), ...(P.drift ? [] : G.held(p, G.SLEDGES).map((r) => cardChoice(r, { type: 'sledge', card: r }, `March ${G.SLEDGES[card(r).id]} more spaces for no supplies. It works once.`))),
     ...(P.left < 1 ? p.hand.filter((r) => card(r).spend === 'push').map((r) => cardChoice(r, { type: 'spend', card: r }, `March ${pl(st.S.spendPush, 'more space', 'more spaces')}, paying supplies as usual. The card is discarded.`)) : []),
     ...(!can && (P.left > 0 || !p.supplies) ? foodChoices(p) : [])];
   const again = P.left < 1 && G.canMarchAgain(st, p) ? choice({ type: 'again' }, 'Send another crew member', `March up to ${pl(st.S.marchByNavigation[p.skills.navigation] + G.marchExtra(p), 'more space', 'more spaces')} in this turn. You have ${pl(p.free, 'crew member')} left.`) : '';
   if (st.S.manyCrew && P.left < 1 && P.found && p.free) fact(meeple(p.color, 30), 'You turned over new terrain, so your next crew member has to wait for your next turn.');
-  const ask = can ? `You can march ${pl(P.left, 'more space', 'more spaces')}. Go on, or end your turn?` : P.left > 0 ? (on.length ? 'You don’t have the supplies to go further.' : 'There is no way further on from here. End your turn, or go back?') : again ? `That’s the end of this march. End your turn, or ${extra.length ? 'keep going' : 'send another crew member'}?` : extra.length ? 'That’s the end of your march. End your turn, or use a card?' : 'That’s the end of your march.';
-  popUp([goal ? `You reach the ${MAPS[d].name}!` : stepped ? `You march to ${n.label ?? `space ${n.n}`}` : 'Your march', `${facts.length ? `<ul class="facts">${facts.join('')}</ul>` : ''}<h3>${ask}</h3><div class="pick march">${(can ? [...go, stay] : [stay]).join('')}${back.join('')}${again}${extra.join('')}</div>`], true);
+  const ask = can && !P.moved && !P.again ? `You can march up to ${pl(P.left, 'space')}, and have ${pl(p.supplies, 'supply', 'supplies')}.` : can ? `You can march ${pl(P.left, 'more space', 'more spaces')}. Go on, or end your turn?` : P.left > 0 ? (on.length ? 'You don’t have the supplies to go further.' : 'There is no way further on from here. End your turn, or go back?') : again ? `That’s the end of this march. End your turn, or ${extra.length ? 'keep going' : 'send another crew member'}?` : extra.length ? 'That’s the end of your march. End your turn, or use a card?' : 'That’s the end of your march.';
+  popUp([goal ? `You reach the ${MAPS[d].name}!` : stepped ? `You march to ${n.label ?? `space ${n.n}`}` : P.moved || P.again ? 'Your march' : P.drift ? 'The ice carries you' : 'Where will you march?', `${facts.length ? `<ul class="facts">${facts.join('')}</ul>` : ''}<h3>${ask}</h3><div class="pick march">${(can ? [...go, stay] : [stay]).join('')}${back.join('')}${again}${extra.join('')}</div>`], true);
 }
 /** After a move: was it part of this player's March, and what is there to tell? */
 function marchNews() {
@@ -428,6 +429,17 @@ function marchNews() {
   if (marching()) { const sig = (s) => JSON.stringify([s.pending, s.players[me].trip.at, s.players[me].supplies, s.maps[now.trip.dest].shown]); if (sig(b) !== sig(st)) marchPop(b); return; }
   const k = was.trip && now.trip && G.NEXT[was.trip.dest][was.trip.at].find((x) => st.maps[was.trip.dest].shown[x] && !b.maps[was.trip.dest].shown[x] && st.maps[was.trip.dest].tiles[x] === 'blocked');
   if (k) popUp(['Blocked by ice', `${banner('blocked')}<p>You uncover the way to ${spaceName(was.trip.dest, k)}, and thick ice blocks it. Nobody can get through${st.players.some((q) => G.shipIs(q, 'gjoa')) ? ', except in the Gjøa' : ''}.</p><p>You stay at ${spaceName(was.trip.dest, was.trip.at)}, and your turn is over. It costs you no supplies.</p>`], false);
+}
+/** Things a player must do now open by themselves, once each; closing one leaves the same choice in the bar. */
+let asked = null;
+function askNow() {
+  if (!st || st.over || dlg.open || document.body.dataset.screen !== 'game' || X.touring() || !myTurn()) return;
+  const P = st.pending, p = mine(), what = P.kind === 'turn' ? (p.free ? null : p.trip ? 'home' : 'sail') : P.kind === 'reveal' ? 'reveal' : P.kind === 'march' && !P.facing && !P.moved && !P.again ? 'march' : null, key = `${st.id ?? net?.gid}/${st.turnNo}/${what}`;
+  if (!what || asked === key) return;
+  asked = key;
+  if (what === 'march') return marchPop(null);
+  if (what === 'reveal') return popUp(['Turn over a tile', '<p data-map>Choose one hidden tile anywhere on this map, and turn it face up.</p>'], true);
+  DO[what]();
 }
 /** A step onto hard terrain that is already face up asks first. */
 function hard(a) { const p = mine(); if (a.type !== 'step' || a.depot || !marching() || st.pending.facing) return false; const c = G.stepCost(st, p, a.to); return !c.hidden && !c.blocked && c.depot !== 'own' && c.cost > 0 && !!OBSTACLE[c.tile] && G.extraFor(st, p, c.tile) > 0; }
@@ -525,9 +537,9 @@ function renderPrompt() {
 // ---------- dialogs ----------
 const dlg = $('#dlg');
 let D = null; // what the open dialog is choosing
-function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : /class="pick march"/.test(body) ? 'Look at the map' : 'Close'}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
 function close() { D = null; if (dlg.open) dlg.close(); }
-dlg.addEventListener('close', () => { if (!dlg.open) D = null; }); // the event comes late, perhaps after another dialog opened
+dlg.addEventListener('close', () => { if (!dlg.open) { D = null; askNow(); } }); // the event comes late, perhaps after another dialog opened
 dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
 function toast(t) { open('Not possible', `<p>${esc(t)}</p>`); }
 const goBtn = (label, ok = true) => `<button class="btn main" data-act="confirm" ${ok ? '' : 'disabled'}>${label}</button>`;
@@ -572,11 +584,11 @@ function drawDialog() {
   if (k === 'lecture') return open('Lecture hall', `<p>${S.photoRule === 1 ? 'Each photograph you show earns fame and money. You can keep any for later.' : 'Choose fame or money for each photograph, or keep it for later.'}</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
   if (k === 'sail') {
     const opts = ['north', 'passage', 'south'].flatMap((d) => G.landings(d).map((at) => [d, at]));
-    return open('Set sail', `<p>You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''}</p><div class="pick">${opts.map(([d, at]) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}"><b>${MAPS[d].name}, from ${MAPS[d].nodes[at].label}</b><small>${G.WEATHER[st.forecast[0][d]]}: ${wxText(p, d)}. ${p.goals[d] ? 'You have reached this goal.' : `Goal at ${MAPS[d].nodes[G.goalOf[d]].n} for ${S.goals[d][st.maps[d].finishers.length] ?? 0} fame. ${p.best[d] === 1 ? 'Your first try' : `Your best is ${p.best[d]}`}.`}</small></button>`).join('')}</div>`, goBtn('Set sail', !!D.land));
+    return open(p.free ? 'Set sail' : 'Time to set sail', `${p.free ? '' : scene('booths-gin', '50% 40%', 'All your crew are placed.')}<p>You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''}</p><div class="pick">${opts.map(([d, at]) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}"><b>${MAPS[d].name}, from ${MAPS[d].nodes[at].label}</b><small>${G.WEATHER[st.forecast[0][d]]}: ${wxText(p, d)}. ${p.goals[d] ? 'You have reached this goal.' : `Goal at ${MAPS[d].nodes[G.goalOf[d]].n} for ${S.goals[d][st.maps[d].finishers.length] ?? 0} fame. ${p.best[d] === 1 ? 'Your first try' : `Your best is ${p.best[d]}`}.`}</small></button>`).join('')}</div>`, goBtn('Set sail', !!D.land));
   }
   if (k === 'home') {
     const due = G.levelsDue(st, p), wireless = G.has(p, 'wireless') && p.photos.length;
-    return open('Come home', `<p>${due ? `You reached space ${p.trip.far}, beating your best${p.best[p.trip.dest] > 1 ? ` of ${p.best[p.trip.dest]}` : ''}. Choose a skill to go up.` : `You reached space ${p.trip.far}. That doesn’t beat your best, so no skill goes up.`}${p.free ? ` ${pl(p.free, 'crew member')} could still be used here.` : ''}</p>${due ? skillPick(p) : ''}${wireless ? `<h3>Send photographs by Wireless</h3>${photoRows(p)}` : ''}`, goBtn('Come home', !due || !!D.skill));
+    return open(p.free ? 'Come home' : 'Time to come home', `${p.free ? '' : scene('terra-nova', '50% 45%', 'All your crew are placed.')}<p>${due ? `You reached space ${p.trip.far}, beating your best${p.best[p.trip.dest] > 1 ? ` of ${p.best[p.trip.dest]}` : ''}. Choose a skill to go up.` : `You reached space ${p.trip.far}. That doesn’t beat your best, so no skill goes up.`}${p.free ? ` ${pl(p.free, 'crew member')} could still be used here.` : ''}</p>${due ? skillPick(p) : ''}${wireless ? `<h3>Send photographs by Wireless</h3>${photoRows(p)}` : ''}`, goBtn('Come home', !due || !!D.skill));
   }
 }
 const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for the extra supply' : '1 more supply', calm: 'no change', storm: p.supplies ? '1 supply lost' : 'nothing to lose', ice: 'the first space costs 1 extra supply' }[w]; };
@@ -708,7 +720,7 @@ const DO = {
   photo: (v) => showPhoto(mine().photos[v]), leave: () => { close(); startScreen(); }, help, numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
   menu, note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },
   report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
-  results, player: (v) => showPlayer(+v), card: showCard, close, undo: takeBack,
+  results, player: (v) => showPlayer(+v), card: showCard, close, tomap: () => { close(); followMe(); view = 'map'; render(); centre(); }, undo: takeBack,
   view: (v) => { view = v; render(); if (v === 'map') centre(); scrollTo(0, 0); }, tab: (v) => { tab = v; picked = null; renderMap(); centre(); }, zoom: () => { prefs.close = !prefs.close; store.set(PKEY, prefs); renderMap(); centre(); },
   spot: chooseSpot, sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
   confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
