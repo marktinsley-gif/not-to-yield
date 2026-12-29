@@ -53,7 +53,7 @@ export const DEFAULTS = {
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
   // The level gained for beating your personal best
   bestLevels: 1,
-  manyCrew: 0, // 1: several crew in one turn on Odd jobs and Make camp, and on March over terrain already face up; 2: on any March (for comparison only)
+  manyCrew: 1, // 1: several crew in one turn on Odd jobs and Make camp, and on March over terrain already face up; 2: on any March (for comparison only)
 };
 
 /** What the Numbers screen shows: [heading, [[path, label], ...]]. */
@@ -85,7 +85,7 @@ export const EDITABLE = [
     ['photoNumbers.near', 'Token on spaces 2 to 5'], ['photoNumbers.middle', 'Token on spaces 6 to 9'], ['photoNumbers.far', 'Token on spaces 10 to 13'],
     ['photoNumbers.furthest', 'Token on spaces 14 and beyond'], ['photoFameByPublicity', 'Extra fame, publicity 0 to 5'], ['photoMoneyTimes', 'Money for each number on the token'], ['photoRule', 'A lecture pays: 1 for fame and money, 0 for one of them'],
   ]],
-  ['Length and levels', [['goalsToEnd', 'Goals reached to end the game'], ['sharedEnd', 'Who must reach them: 1 for anyone, 0 for one player'], ['turnLimit', 'Turns each before the game ends (0 for no limit)'], ['bestLevels', 'Levels for beating your best']]],
+  ['Length and levels', [['goalsToEnd', 'Goals reached to end the game'], ['sharedEnd', 'Who must reach them: 1 for anyone, 0 for one player'], ['turnLimit', 'Turns each before the game ends (0 for no limit)'], ['bestLevels', 'Levels for beating your best'], ['manyCrew', 'Several crew in one turn: 1 for yes, 0 for no']]],
 ];
 
 export const getPath = (o, path) => path.split('.').reduce((a, k) => a?.[k], o);

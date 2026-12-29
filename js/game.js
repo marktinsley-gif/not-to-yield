@@ -344,7 +344,7 @@ function place(st, p, a) {
       if (fx(c) === 'rae-strait' && Object.keys(m.tiles).some((k) => !m.shown[k])) { st.pending = { player: p.id, kind: 'reveal' }; return; }
       break;
     }
-    case 'photograph': { const n = m.photos[t.at], f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); delete m.photos[t.at]; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
+    case 'photograph': { const n = m.photos[t.at], f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); (p.album ??= []).push({ d: t.dest, k: t.at }); delete m.photos[t.at]; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
     case 'depot': {
       m.depots[t.at] = p.id;
       const got = has(p, 'soldered-fuel-cans') ? supply(st, p, 2) : 0;
@@ -379,7 +379,7 @@ function marching(st, p, a) {
     if (!canMarchAgain(st, p)) no('You can’t send another crew member now.');
     log(st, p.id, `marches to ${placeName(t.dest, t.at)}, and sends another crew member.`);
     takeCrew(st, p, 'march');
-    st.pending = { player: p.id, kind: 'march', left: st.S.marchByNavigation[p.skills.navigation] + marchExtra(p), freeSteps: 0, facing: null, moved: 0, from: t.at, peek: has(p, 'observation-balloon'), found: P.found };
+    st.pending = { player: p.id, kind: 'march', left: st.S.marchByNavigation[p.skills.navigation] + marchExtra(p), freeSteps: 0, facing: null, moved: 0, from: t.at, peek: has(p, 'observation-balloon'), found: P.found, again: true };
     return;
   }
   if (a.type === 'stop') { if (!P.moved) log(st, p.id, 'stays put.'); return finishMarch(st, p); }
