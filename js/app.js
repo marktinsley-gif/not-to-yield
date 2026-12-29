@@ -7,6 +7,7 @@ import { icon, meeple, PLAYER, TILE } from './icons.js';
 import { CARDS } from './cards.js';
 import { mapSvg, tileSvg } from './map.js';
 import * as X from './extras.js';
+import { PHOTOS } from './photos.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
 
@@ -43,13 +44,14 @@ function save() {
   store.set(KEY, snapshot());
 }
 
-setTimeout(() => CARDS.forEach((c) => { if (c.art) new Image().src = `img/cards/${c.art}`; }), 400); // so an enlarged card shows its picture at once
+setTimeout(() => CARDS.forEach((c) => { if (c.art) new Image().src = `img/cards/${c.art}`; }), 400);
+setTimeout(() => { for (const k in PHOTOS) new Image().src = `img/photos/${k}.jpg`; }, 3000); // so an enlarged card shows its picture at once
 
 // ---------- start screen ----------
 const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${n}</button>`).join('')}</div>`;
 const nameBox = () => `<label class="name">Your name<input id="name" value="${esc(prefs.name)}" maxlength="16" autocomplete="off" data-keep></label>`;
 const intro = '<p class="lead">Lead a polar expedition. Raise money and buy gear at home, sail for the North Pole, the South Pole or the Northwest Passage, and get as far as your crew and supplies allow. The most fame wins.</p>';
-const CREDITS = 'A playtest version. All explorers play the same way for now, and the numbers are first guesses. Most card pictures were made with AI. The ones worked up from expedition photographs carry a credit on the enlarged card. Map relief: Copernicus WorldDEM-90, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA. Coastlines: Natural Earth.';
+const CREDITS = 'A playtest version. All explorers play the same way for now, and the numbers are first guesses. Most card pictures were made with AI. The ones worked up from expedition photographs carry a credit on the enlarged card. The pictures at the photograph spots are period photographs and prints, not AI. Map relief: Copernicus WorldDEM-90, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA. Coastlines: Natural Earth.';
 const page = (body) => { document.body.dataset.screen = 'start'; document.title = GAME_NAME; $('#app').innerHTML = `<div class="start"><header><h1>${GAME_NAME}</h1><p>${GAME_SUBTITLE}</p></header><div class="setup">${body}</div></div>`; };
 const openHosted = () => { const h = store.get(HKEY); return h?.table?.code && Date.now() - h.at < 86400000 ? h : null; };
 function startScreen(problem = '') {
@@ -213,7 +215,7 @@ function newGame() {
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   begin();
 }
-function begin() { save(); botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); }
+function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); }
 function resume(d) { ({ st, me } = d); notes = d.notes ?? []; undo = d.undo ?? []; ended = st.over; heard = null; net = null; begin(); }
 
 // ---------- playing ----------
@@ -226,7 +228,7 @@ function follow(before) {
   const was = before.players[me], now = mine(), wasMarch = before.pending.kind === 'march' && before.pending.player === me, isMarch = st.pending.kind === 'march' && st.pending.player === me;
   if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = 'act'; } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = 'act';
 }
-function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
+function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
 /** Sounds, and a sign that it's your turn. */
 function noise() {
   const n = st.logN ?? 0, mineNow = myTurn() && !st.over, lines = heard !== null && n > heard && n - heard < 20 ? st.log.slice(heard - n) : [];
@@ -235,6 +237,15 @@ function noise() {
   if (prefs.sound && (net || prefs.speed !== 'instant')) { if (name) X.sound(name); if (turn && net) { X.sound('turn', name ? 0.5 : 0); navigator.vibrate?.(80); } }
   document.title = net && mineNow ? `Your turn: ${GAME_NAME}` : GAME_NAME;
 }
+/** The picture you have just taken pops up; it can be opened again from your expedition. */
+let taken = 0;
+const picOf = (x) => PHOTOS[`${x.d}-${x.k}`];
+function showPhoto(x, fresh) {
+  const P = picOf(x); if (!P) return;
+  open(fresh ? 'You take a photograph' : 'Your photograph', `<figure class="photo"><img src="img/photos/${x.d}-${x.k}.jpg" width="${P.w}" height="${P.h}" alt=""><figcaption><span class="at">${icon(x.d === 'passage' ? 'pass' : x.d, 20)} ${esc(x.where[0].toUpperCase() + x.where.slice(1))}<em>Worth ${x.n} at a lecture</em></span><b>${esc(P.title)}</b><span class="ph">${esc(P.history)}</span><small>${esc(P.credit ?? '')}</small></figcaption></figure>`);
+}
+function newPhoto() { const l = mine().photos, more = l.length > taken; taken = l.length; if (more && !X.touring() && !st.over && !D) showPhoto(l.at(-1), true); }
+const thumb = (x, i) => (picOf(x) ? `<button class="thumb" data-act="photo" data-v="${i}" aria-label="${esc(picOf(x).title)}, worth ${x.n}"><img src="img/photos/${x.d}-${x.k}.jpg" alt=""><i>${x.n}</i></button>` : '');
 function followMe() { const t = mine().trip; if (t) tab = t.dest; }
 function tick() {
   clearTimeout(timer);
@@ -384,6 +395,7 @@ function board(p) {
   const ship = p.ship ? card(p.ship) : null;
   return `<div class="stats"><div class="stat"><span class="big">${icon('money')}${p.money}</span>money</div><div class="stat"><span class="big">${icon('supply')}${p.supplies}/${G.shipCap(st, p)}</span>supplies</div><div class="stat"><span class="big">${icon('crew')}${p.crew}</span>crew</div><div class="stat"><span class="big">${icon('publicity')}${p.photos.length}</span>${p.photos.length ? `photos: ${p.photos.map((x) => x.n).join(', ')}` : 'photos'}</div></div>
   <div style="display:grid;gap:5px">${SKILLS.map((k) => skillRow(p, k)).join('')}</div>
+  ${p.photos.some(picOf) ? `<div class="thumbs">${p.photos.map(thumb).join('')}</div>` : ''}
   <p><b>Furthest:</b> ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${p.goals[d] ? 'reached' : p.best[d] === 1 ? 'not yet' : `${p.best[d]} of ${MAPS[d].nodes[G.goalOf[d]].n}`}`).join(', ')}</p>
   <div class="row"><b>In play:</b><button class="tag" ${ship ? `data-act="card" data-v="${p.ship}"` : 'disabled'}>${icon('ship', 17)} ${ship ? esc(ship.name) : 'First ship'}</button>${p.tech.map((r) => `<button class="tag" data-act="card" data-v="${r}">${esc(card(r).name)}</button>`).join('')}</div>
   <p><b>Science played:</b> ${FIELDS.map((f) => `<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 17)}</span> ${f.split(' ')[0]} ${p.science.filter((r) => card(r).group === f).length}`).join(', ')}</p>`;
@@ -445,7 +457,7 @@ function chooseSpot(k) {
 const seg = (name, i, opts, cur) => `<span class="seg">${opts.map(([v, t]) => `<button data-act="set" data-k="${name}" data-i="${i}" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</span>`;
 const said = (b, t) => { if (!b) return; const was = b.innerHTML; b.textContent = t; setTimeout(() => { if (b.isConnected) b.innerHTML = was; }, 2500); };
 const keepTyped = () => { const el = $('#name'); if (el) prefs.name = cleanName(el.value); };
-const photoRows = (p) => p.photos.map((x, i) => `<div class="row" style="justify-content:space-between"><span><b>${x.n}</b> ${esc(x.where)}</span>${seg('photo', i, [['fame', `${G.photoFame(st, p, x.n)} fame`], ['money', `${G.photoMoney(st, p, x.n)} money`], ['', 'Keep']], D.photos[i] ?? '')}</div>`).join('');
+const photoRows = (p) => p.photos.map((x, i) => `<div class="row" style="justify-content:space-between"><span class="row" style="flex-wrap:nowrap">${picOf(x) ? `<img class="tiny" src="img/photos/${x.d}-${x.k}.jpg" alt="">` : ''}<span><b>${x.n}</b> ${esc(picOf(x)?.title ?? x.where)}</span></span>${seg('photo', i, [['fame', `${G.photoFame(st, p, x.n)} fame`], ['money', `${G.photoMoney(st, p, x.n)} money`], ['', 'Keep']], D.photos[i] ?? '')}</div>`).join('');
 const skillPick = (p) => `<div class="pick">${SKILLS.map((k) => `<button data-act="set" data-k="skill" data-v="${k}" aria-pressed="${D.skill === k}" ${p.skills[k] >= 5 ? 'disabled' : ''}><b>${cap(k)} ${p.skills[k]} to ${Math.min(5, p.skills[k] + 1)}</b><small>${{ navigation: (() => { const a = st.S.marchByNavigation[p.skills[k]], b = st.S.marchByNavigation[Math.min(5, p.skills[k] + 1)]; return a === b ? `Still ${pl(a, 'space')} for each March, and better technology` : `${pl(b, 'space')} for each March, instead of ${a}`; })(), science: 'Play harder science cards', publicity: 'More from sponsors and photographs' }[k]}</small></button>`).join('')}</div>`;
 function drawDialog() {
   const p = mine(), S = st.S, k = D.kind;
@@ -590,7 +602,7 @@ const DO = {
   early: () => { close(); st = G.finishEarly(st); net.table.n++; undo = []; after(); }, tour, past, install: () => X.install(open), feedback, sendfeedback: sendFeedback,
   oldreport: (v) => showReport(X.pastGames()[v].report), shareresult: async (v, b) => { if (await X.shareText(X.shareResult(st)) === 'copied') said(b, 'Copied'); },
   new: () => newGame(), again: () => { close(); newGame(); }, continue: () => resume(store.get(KEY)),
-  leave: () => { close(); startScreen(); }, help, numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
+  photo: (v) => showPhoto(mine().photos[v]), leave: () => { close(); startScreen(); }, help, numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
   menu, note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },
   report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
   results, player: (v) => showPlayer(+v), card: showCard, close, undo: takeBack,
