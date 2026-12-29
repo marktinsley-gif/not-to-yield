@@ -311,7 +311,7 @@ const tabs = (c, full) => (c.deck === 'sci' ? `<span class="ft" title="${c.group
 const frame = (c) => (c.colour ? ` style="--f:${c.colour}"` : '');
 function mini(r, i) {
   const c = card(r), price = st.S.marketPrices[i];
-  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}"${frame(c)} data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ${c.group}, ${whereText(c)}, ` : ''}${price} money"><span class="pic">${art(c)}${badge(c)}${tabs(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;')}</span><span class="pr"><span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span><span>${icon('money', 16)}${price}</span></span></button>`;
+  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}"${frame(c)} data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ${c.group}, ${whereText(c)}, ` : ''}${price} money"><span class="pic">${art(c)}${badge(c)}${tabs(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;').replace('Jeannette', 'Jean&shy;nette')}</span><span class="pr"><span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span><span>${icon('money', 16)}${price}</span></span></button>`;
 }
 function renderAct() {
   const p = mine(), ice = !!p.trip, turn = myTurn() && st.pending.kind === 'turn', el = $('#act');
