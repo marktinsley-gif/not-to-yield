@@ -1,4 +1,5 @@
-import json,re
+import json,os,re
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src=open('/mnt/project-files/board-mockups/source/board2.py').read()
 a=src.index("def node(N,k"); b=src.index("FC=[(")
 R,Lf,U,D=(27,6,'start'),(-27,6,'end'),(0,-28,'middle'),(0,39,'middle')
@@ -26,7 +27,7 @@ t='// Places, distances, routes and sites, taken from the map board mock-ups (bo
 for k,m in M.items():
     t+=f"{k}: {{name:{js(m['name'])}, w:{m['w']}, h:{m['h']}, depots:{js(m.get('depots'))}, blockable:{js(m.get('blockable',[]))},\n nodes:{{\n"+''.join(f"  {q}: {js(v)},\n" for q,v in m['nodes'].items())+" },\n edges:"+js(m['edges'])+",\n places:"+js(m['places'])+"},\n"
 t+='};\n'
-open('/home/user/polar/js/maps.js','w').write(t)
+open(ROOT+'/js/maps.js','w').write(t)
 slug=lambda s:re.sub(r'[^a-z]+','-',s.lower().replace('ø','o').replace('’','')).strip('-')
 C=json.load(open('/mnt/project-files/cards/cards.json'))
 ART={a['name']:a for a in json.load(open('/mnt/project-files/cards/finished/app/card-art.json'))}  # the pictures themselves are copied to img/cards/
@@ -38,7 +39,9 @@ for c in C:
     if c.get('stop'):
         c['node']=next(k for k,v in M[c['map']]['nodes'].items() if v.get('label')==c['stop']); assert M[c['map']]['nodes'][c['node']].get('site')
     if c['deck']=='tech': c.pop('fame')
-    a=ART[c['name']]; c.update(history=a['history'],art=a['file'],focus=a['focus'],credit=a['credit'])
+    a=ART[c['name']]; c.update(history=a['history'],art=a['file'],focus=a['focus'],credit=a['credit'],colour=a.get('colour'),fieldIcon=a.get('fieldIcon'),places=a.get('locationIcons'))
     rows.append({k:v for k,v in c.items() if v not in (None,'')})
     print(c['id'],end=' ')
-open('/home/user/polar/js/cards.js','w').write('// The 40 drafted cards (cards/cards.json) with their pictures (cards/finished/app/card-art.json).\nexport const CARDS = [\n'+''.join(' '+js(r)+',\n' for r in rows)+'];\n')
+open(ROOT+'/js/cards.js','w').write('// The 40 drafted cards (cards/cards.json) with their pictures (cards/finished/app/card-art.json).\nexport const CARDS = [\n'+''.join(' '+js(r)+',\n' for r in rows)+'];\n')
+I=json.load(open('/mnt/project-files/cards/finished/app/card-art-2.json'))['icons']
+open(ROOT+'/js/card-icons.js','w').write('// Field and location icons for the science cards (cards/finished/app/card-art-2.json).\nexport const CARD_ICONS = '+json.dumps(I,ensure_ascii=False,indent=1)+';\n')

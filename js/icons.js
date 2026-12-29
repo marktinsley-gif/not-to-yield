@@ -1,5 +1,7 @@
 // Line icons and tokens, from the board mock-ups.
+import { CARD_ICONS } from './card-icons.js';
 const I = {
+  ...CARD_ICONS,
   navigation: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   science: '<path d="M9 3h6M10 3v6l-5 9.5A1.7 1.7 0 0 0 6.5 21h11a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/>',
   supply: '<path d="M4 7h16v13H4zM4 11.5h16M9 7V4h6v3M12 11.5V15"/>',

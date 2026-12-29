@@ -290,9 +290,14 @@ function spot(k) {
 }
 const art = (c) => `<img src="img/cards/${c.art}" alt="" decoding="sync" style="object-position:${c.focus}">`;
 const badge = (c) => (c.track && c.level ? `<span class="lvb b-${c.track}" title="${cap(c.track)} ${c.level}" aria-label="${cap(c.track)} ${c.level}">${icon(c.track, 17)}${c.level}</span>` : '');
+const FIELD = Object.fromEntries(FIELDS.map((f) => [f, CARDS.find((c) => c.group === f)]));
+const whereText = (c) => (c.node ? `${MAPS[c.map].nodes[c.node].label} only` : c.map ? `Any ${MAPS[c.map].name} site` : 'Any research site');
+/** A science card's tabs: its field, and where it can be played. Small cards show the icons alone. */
+const tabs = (c, full) => (c.deck === 'sci' ? `<span class="ft" title="${c.group}">${icon(c.fieldIcon, 18)}${full ? c.group : ''}</span><span class="lt" title="${whereText(c)}">${c.places.map((k) => icon(k, 18)).join('')}${full ? whereText(c) : ''}</span>` : '');
+const frame = (c) => (c.colour ? ` style="--f:${c.colour}"` : '');
 function mini(r, i) {
   const c = card(r), price = st.S.marketPrices[i];
-  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}" data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ` : ''}${price} money"><span class="pic">${art(c)}${badge(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;')}</span><span class="pr"><span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span><span>${icon('money', 16)}${price}</span></span></button>`;
+  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}"${frame(c)} data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ${c.group}, ${whereText(c)}, ` : ''}${price} money"><span class="pic">${art(c)}${badge(c)}${tabs(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;')}</span><span class="pr"><span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span><span>${icon('money', 16)}${price}</span></span></button>`;
 }
 function renderAct() {
   const p = mine(), ice = !!p.trip, turn = myTurn() && st.pending.kind === 'turn', el = $('#act');
@@ -337,7 +342,7 @@ function renderMap() {
   if (myTurn() && st.pending.kind === 'reveal' && tab === mine().trip.dest) for (const k in st.maps[tab].tiles) if (!st.maps[tab].shown[k]) go[k] = 'Turn this tile over';
   const box = $('.mapbox'), keep = box && box.dataset.tab === tab ? [box.scrollLeft, box.scrollTop] : null;
   const m = st.maps[tab], S = st.S.goals[tab];
-  $('#maps').innerHTML = `<div class="tabs" role="tablist">${['north', 'passage', 'south'].map((d) => `<button role="tab" data-act="tab" data-v="${d}" aria-selected="${tab === d}">${MAPS[d].name.replace('Northwest ', '<span class="nw">Northwest&nbsp;</span>')}${st.players.filter((p) => p.trip?.dest === d).map((p) => meeple(p.color, 18)).join('')}</button>`).join('')}<button class="zoom" data-act="zoom">${prefs.close ? 'Whole map' : 'Closer'}</button></div>
+  $('#maps').innerHTML = `<div class="tabs" role="tablist">${['north', 'passage', 'south'].map((d) => `<button role="tab" data-act="tab" data-v="${d}" aria-selected="${tab === d}"><span class="fld">${icon(d === 'passage' ? 'pass' : d, 20)}</span>${MAPS[d].name.replace('Northwest ', '<span class="nw">Northwest&nbsp;</span>')}${st.players.filter((p) => p.trip?.dest === d).map((p) => meeple(p.color, 18)).join('')}</button>`).join('')}<button class="zoom" data-act="zoom">${prefs.close ? 'Whole map' : 'Closer'}</button></div>
   <div class="mapbox${prefs.close ? ' close' : ''}" data-tab="${tab}">${mapSvg(st, tab, go, picked)}</div>
   <div class="under"><span>${picked ? describe(tab, picked) : 'Tap a space to see what is there.'}</span><span class="goal">${mine().goals[tab] ? `You reached this goal ${ord(mine().goals[tab])}.` : m.finishers.length < 4 ? `Next to arrive gets ${S[m.finishers.length] ?? 0} fame` : ''}</span></div>`;
   const b = $('.mapbox');
@@ -362,10 +367,9 @@ function describe(d, k) {
 
 function cardHtml(r, o = {}) {
   const c = card(r), tag = o.tag ?? 'button';
-  const where = c.deck === 'sci' ? (c.node ? `Only at ${MAPS[c.map].nodes[c.node].label}` : c.map ? `${MAPS[c.map].name} sites` : 'Any research site') : c.group;
-  return `<${tag} class="card ${c.deck}${o.full ? ' full' : ''}${o.dim ? ' dim' : ''}" ${tag === 'button' ? `data-act="${o.act ?? 'card'}" data-v="${r}"` : ''} ${o.pressed !== undefined ? `aria-pressed="${o.pressed}"` : ''} ${o.off ? 'disabled' : ''}>
-  <span class="pic">${art(c)}${badge(c)}</span>
-  <span class="bd">${o.full ? '' : `<span class="n">${esc(c.name)}</span>`}<span class="k">${c.deck === 'sci' ? `${c.group}<br>${where}` : where}</span>${c.fame ? `<span class="fa"><b>${c.fame}</b> fame</span>` : ''}${c.effect ? `<span>${esc(c.effect)}</span>` : ''}${o.full ? `<span class="hist">${esc(c.history)}</span>` : ''}</span>
+  return `<${tag} class="card ${c.deck}${o.full ? ' full' : ''}${o.dim ? ' dim' : ''}"${frame(c)} ${tag === 'button' ? `data-act="${o.act ?? 'card'}" data-v="${r}"` : ''} ${o.pressed !== undefined ? `aria-pressed="${o.pressed}"` : ''} ${o.off ? 'disabled' : ''}>
+  <span class="pic">${art(c)}${badge(c)}${tabs(c, o.full)}</span>
+  <span class="bd">${o.full ? '' : `<span class="n">${esc(c.name)}</span>`}${c.deck === 'sci' ? (o.full ? '' : `<span class="k">${whereText(c)}</span>`) : `<span class="k">${c.group}</span>`}${c.fame ? `<span class="fa"><b>${c.fame}</b> fame</span>` : ''}${c.effect ? `<span>${esc(c.effect)}</span>` : ''}${o.full ? `<span class="hist">${esc(c.history)}</span>` : ''}</span>
   <span class="f"><span>${o.full ? 'Or spend for ' : ''}${icon(c.spend, 18)} ${{ supply: `${st.S.spendSupply} supply`, money: `${st.S.spendMoney} money`, push: `${st.S.spendPush} push` }[c.spend]}</span>${o.price ? `<span class="cost">${icon('money', 20)}${o.price}</span>` : ''}${o.full && c.credit ? `<small class="cr">${esc(c.credit)}</small>` : ''}</span></${tag}>`;
 }
 const canUse = (p, r) => { const c = card(r); return c.deck === 'tech' ? !p.trip && G.canPlayTech(p, c) : p.trip ? G.canResearch(p, c) && G.siteFits(c, p.trip.dest, p.trip.at) : G.canResearch(p, c); };
@@ -379,7 +383,7 @@ function board(p) {
   <div style="display:grid;gap:5px">${SKILLS.map((k) => skillRow(p, k)).join('')}</div>
   <p><b>Furthest:</b> ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${p.goals[d] ? 'reached' : p.best[d] === 1 ? 'not yet' : `${p.best[d]} of ${MAPS[d].nodes[G.goalOf[d]].n}`}`).join(', ')}</p>
   <div class="row"><b>In play:</b><button class="tag" ${ship ? `data-act="card" data-v="${p.ship}"` : 'disabled'}>${icon('ship', 17)} ${ship ? esc(ship.name) : 'First ship'}</button>${p.tech.map((r) => `<button class="tag" data-act="card" data-v="${r}">${esc(card(r).name)}</button>`).join('')}</div>
-  <p><b>Science played:</b> ${FIELDS.map((f) => `${f.split(' ')[0]} ${p.science.filter((r) => card(r).group === f).length}`).join(', ')}</p>`;
+  <p><b>Science played:</b> ${FIELDS.map((f) => `<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 17)}</span> ${f.split(' ')[0]} ${p.science.filter((r) => card(r).group === f).length}`).join(', ')}</p>`;
 }
 function renderYou() {
   const p = mine();
@@ -558,6 +562,7 @@ function help() {
   <h3>Actions on the ice</h3><table class="ref">${row('March', `Move up to ${S.marchByNavigation[0]} to ${S.marchByNavigation[5]} spaces, depending on your navigation. Never full.`)}${row('Research', `Play a science card at a research site it allows, or take a reading for ${S.readingFame} fame. ${n('research')}.`)}${row('Photograph', `Take the photo token where you are. ${n('photograph')}.`)}${row('Build a depot', `Later, you enter this space for no supplies. ${n('depot')}.`)}${row('Make camp', `Gain ${pl(S.campSupplies, 'supply', 'supplies')}. Never full.`)}</table>
   <h3>Marching</h3><p>Each space costs 1 supply, plus extra for bad terrain: blizzard ${S.terrainExtra.blizzard}, crevasses ${S.terrainExtra.crevasses}, open water ${S.terrainExtra.water}. Terrain is hidden until somebody marches there. If it turns out bad, you can pay, or stay put and end your March. Some spaces in the Northwest Passage are blocked by ice.</p><p>You can use somebody else’s depot for no supplies, but it gives them ${S.depotFame} of your fame.</p>
   <h3>Cards</h3><p>Play a card for its effect, or spend it at any time on your turn for the symbol at the bottom: a supply, money, or one more space on a March. You can hold ${S.handLimit}. One science card of each of the four kinds makes a set worth ${S.setFame} fame.</p>
+  <h3>Reading a science card</h3><p>The frame’s colour and the top icon show its kind. The dark tab shows where you can play it.</p><table class="ref">${FIELDS.map((f) => row(`<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 20)}</span>`, f)).join('')}${[[['any'], 'Any research site'], [['north'], 'Any North Pole site'], [['pass'], 'Any Northwest Passage site'], [['south'], 'Any South Pole site'], [['pin', 'south'], 'One place only, named on the card']].map(([k, t]) => row(`<span class="fld">${k.map((x) => icon(x, 20)).join(' ')}</span>`, t)).join('')}</table>
   <h3>Coming home</h3><p>If you went further than your own best at that destination, one skill of your choice goes up. Landing alone doesn’t count.</p>
   <h3>Fame for reaching a goal</h3><table class="ref">${['passage', 'north', 'south'].map((d) => row(MAPS[d].name, `${S.goals[d].slice(0, 4).join(', ')} for the first to the fourth player there`)).join('')}</table>
   <h3>The end</h3><p>${S.turnLimit ? `When everyone has had ${S.turnLimit} turns, or one` : 'When one'} player has reached ${S.goalsToEnd === 3 ? 'all three goals' : pl(S.goalsToEnd, 'goal')}, players on the ice finish their expeditions. Players at home stop.</p></div>`);

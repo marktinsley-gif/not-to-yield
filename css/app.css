@@ -63,7 +63,7 @@ button:disabled{cursor:default}
 .lvb{position:absolute;left:5px;top:5px;display:flex;align-items:center;gap:3px;border-radius:5px;padding:3px 7px;color:#fff;font:700 18px/1.1 Barlow,sans-serif}
 .b-navigation{background:var(--nav)}.b-science{background:var(--sci)}.b-publicity{background:var(--pub)}
 .mini{border:1.5px solid var(--ink);border-radius:7px;background:var(--homel);padding:0;overflow:hidden;display:flex;flex-direction:column;text-align:left;font:600 14.5px/1.05 "Barlow Condensed","Arial Narrow",sans-serif;hyphens:manual;overflow-wrap:break-word}
-.mini.sci{background:#e2efef}
+.mini.sci{border:3px solid var(--f);background:#fcf8ec}.mini.sci .pic{height:55px}
 .mini .pic{height:58px;width:100%;flex:none}
 .mini .lvb{left:2px;top:2px;padding:1px 4px;font-size:14px;gap:1px}.mini .lvb .ic{width:14px;height:14px}
 .mini .n{padding:4px 4px 2px;flex:1;min-height:35px}
@@ -78,6 +78,7 @@ button:disabled{cursor:default}
 .tabs{display:flex;background:var(--sea);padding:0 8px;gap:4px;align-items:end}
 .tabs button{border:0;background:#ffffff24;color:#fff;border-radius:9px 9px 0 0;min-height:44px;padding:7px 14px;font:600 19px/1 "Barlow Condensed","Arial Narrow",sans-serif;display:flex;gap:4px;align-items:center}
 .tabs button[aria-selected=true]{background:#fff;color:var(--ink)}
+.tabs .fld{padding:3px;margin-right:4px;line-height:0}
 .tabs .zoom{margin-left:auto;display:none}
 .mapbox{overflow:auto;background:#c4dbdd;-webkit-overflow-scrolling:touch}
 .mapbox svg{display:block;width:100%;height:auto;font-family:Barlow,sans-serif;font-weight:600}
@@ -101,7 +102,12 @@ svg .picked>circle:last-child{stroke:var(--ink);stroke-width:3;stroke-dasharray:
 .pips i.on{background:currentColor}.pips i.on b{color:#fff}.pips b{font-weight:600}
 .hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .card{border:0;border-radius:11px;background:#f0d389;box-shadow:0 0 0 1.5px var(--ink);text-align:left;padding:6px 6px 0;display:flex;flex-direction:column;font-size:15px;line-height:1.25;position:relative}
-.card.sci{background:#bddbe0}
+.card.sci{background:var(--f)}.card.sci .f{color:#fff}
+.ft,.lt{position:absolute;display:flex;align-items:center;gap:5px;color:#fff;font:600 14.5px/1 Barlow,sans-serif;padding:5px 7px}
+.ft{top:0;right:0;background:var(--f);border-radius:0 0 0 9px}.lt{bottom:0;left:0;background:var(--ink);border-radius:0 9px 0 0}
+.mini .ft,.mini .lt{padding:2px 3px;gap:1px}.mini .ft .ic,.mini .lt .ic{width:15px;height:15px}
+.card.full .lvb{font-size:19px}
+.fld{color:#fff;background:var(--f,var(--ink));border-radius:5px;padding:2px 4px;display:inline-block;white-space:nowrap;line-height:1.35}
 .card .pic{aspect-ratio:264/190;border-radius:6px 6px 0 0;border-bottom:1.5px solid var(--ink);width:100%;flex:none}
 .card .bd{flex:1;background:#fcf8ec;border-radius:0 0 6px 6px;padding:7px 8px 9px;display:flex;flex-direction:column;gap:4px;width:100%}
 .card .n{font:700 20px/1.02 "Barlow Condensed","Arial Narrow",sans-serif}
@@ -163,12 +169,12 @@ textarea{width:100%;min-height:120px;border:2px solid var(--ink);border-radius:9
  .views{display:grid;grid-template-columns:repeat(3,1fr);position:sticky;bottom:0;background:var(--deep);z-index:6;height:54px}
  .views button{border:0;background:none;color:#fff;font:600 18px/1 "Barlow Condensed","Arial Narrow",sans-serif;display:flex;align-items:center;justify-content:center;gap:6px}
  .views button[aria-selected=true]{background:#fff;color:var(--ink)}
- .tabs{padding:6px 6px 0;overflow-x:auto}.tabs button{padding:7px 9px;font-size:17px;flex:none;gap:1px}.tabs .zoom{display:flex}
+ .tabs{padding:6px 6px 0;overflow-x:auto}.tabs button{padding:7px 7px;font-size:17px;flex:none;gap:1px}.tabs .fld{padding:2px;margin-right:2px}.tabs .zoom{display:flex}
  .nw{display:none}.mapbox.close{max-height:50vh}.mapbox.close svg{width:1120px}
  .under .goal{margin-left:0}
  .res{font-size:14px}.res th,.res td{padding:5px 3px}.dl{padding:14px}
  .stats{grid-template-columns:repeat(4,1fr);gap:5px}.stat{padding:6px 7px;font-size:13px}.stat .big{font-size:23px;gap:3px}
- .mini .pic{height:50px}
+ .mini .pic,.mini.sci .pic{height:50px}
  .hand{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 

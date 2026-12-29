@@ -13,7 +13,7 @@ passage: {name:"Northwest Passage", w:1440, h:580, depots:null, blockable:["bel"
   bes: {"x":748,"y":378,"n":5,"label":"Erebus and Terror trapped, 1846","lp":[-27,-6,"end"],"lines":["Erebus and Terror","trapped, 1846"],"photo":true},
   gjo: {"x":846,"y":474,"n":6,"label":"Gjoa Haven","lp":[28,8,"start"],"lines":["Gjoa Haven"],"site":true},
   vic: {"x":724,"y":440,"n":6,"label":"Victoria Strait","lp":[-23,-14,"end"],"lines":["Victoria Strait"]},
-  qmg: {"x":738,"y":508,"n":7,"label":"Queen Maud Gulf","lp":[4,40,"middle"],"lines":["Queen Maud Gulf"],"photo":true},
+  qmg: {"x":738,"y":508,"n":7,"label":"Queen Maud Gulf","lp":[-16,40,"middle"],"lines":["Queen Maud Gulf"],"photo":true},
   cam: {"x":610,"y":462,"n":7,"label":"Cambridge Bay","lp":[-28,4,"end"],"lines":["Cambridge Bay"],"photo":true},
   mel: {"x":690,"y":112,"n":3,"label":"Viscount Melville Sound","lp":[0,-28,"middle"],"lines":["Viscount Melville Sound"]},
   mcc: {"x":684,"y":262,"n":4,"label":"M'Clintock Channel","lp":[-27,0,"end"],"lines":["M'Clintock","Channel"]},
