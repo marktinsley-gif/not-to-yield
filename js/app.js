@@ -7,6 +7,7 @@ import { icon, meeple, PLAYER, TILE } from './icons.js';
 import { CARDS } from './cards.js';
 import { mapSvg, tileSvg } from './map.js';
 import * as X from './extras.js';
+import { newspaper } from './paper.js';
 import { PHOTOS } from './photos.js';
 import { EXPLORER_INFO } from './explorers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
@@ -404,17 +405,20 @@ function marchPop(before) {
     const k = G.NEXT[d][t.at].find((x) => m.shown[x] && !before.maps[d].shown[x]);
     if (k) fact(tileIcon(m.tiles[k], 30), `You look ahead and see ${G.TERRAIN[m.tiles[k]].toLowerCase()} at ${spaceName(d, k)}.`);
     const more = P.left - (before.pending.left ?? 0), food = p.supplies - was.supplies;
-    if (more > 0) fact(icon('push', 30), `You gain ${pl(more, 'more space', 'more spaces')}${P.freeSteps ? `, and ${pl(P.freeSteps, 'space')} will cost no supplies` : ''}.`);
+    if (p.free < was.free) fact(meeple(p.color, 30), `You send another crew member, who can march up to ${pl(P.left, 'space')}.`);
+    else if (more > 0) fact(icon('push', 30), `You gain ${pl(more, 'more space', 'more spaces')}${P.freeSteps ? `, and ${pl(P.freeSteps, 'space')} will cost no supplies` : ''}.`);
     if (food > 0) fact(icon('supply', 30), `You take ${pl(food, 'supply', 'supplies')}. You have ${p.supplies}.`);
   }
-  const ss = steps(), on = ss.filter((s) => !s.back && !s.c.blocked), can = on.some((s) => s.actions.some((a) => a.ok)), stay = choice({ type: 'stop' }, 'End turn', P.moved ? `Stay at ${spaceName(d, t.at)}.` : `Stay at ${spaceName(d, t.at)} without marching.`, { big: !can });
+  const ss = steps(), on = ss.filter((s) => !s.back && !s.c.blocked), can = on.some((s) => s.actions.some((a) => a.ok)), stay = choice({ type: 'stop' }, 'End turn', P.moved || P.again ? `Stay at ${spaceName(d, t.at)}.` : `Stay at ${spaceName(d, t.at)} without marching.`, { big: !can });
   const go = can ? on.flatMap((s) => s.actions.map((a) => choice(a.a, `March on to ${spaceName(d, s.to)}${whichWay(t, s.to)}`, `${cap(a.label)}${!s.c.hidden && s.c.tile && s.c.tile !== 'clear' ? `, ${G.TERRAIN[s.c.tile].toLowerCase()}` : ''}`, { off: !a.ok, big: a.ok && on.length === 1 && a === s.actions[0] }))) : [];
   const back = P.left < 1 ? [] : ss.filter((s) => s.back && !s.c.blocked).flatMap((s) => s.actions.map((a) => choice(a.a, `March back to ${spaceName(d, s.to)}`, cap(a.label), { off: !a.ok })));
   const extra = [...(P.drift ? [] : G.held(p, G.SLEDGES).map((r) => cardChoice(r, { type: 'sledge', card: r }, `March ${G.SLEDGES[card(r).id]} more spaces for no supplies. It works once.`))),
     ...(P.left < 1 ? p.hand.filter((r) => card(r).spend === 'push').map((r) => cardChoice(r, { type: 'spend', card: r }, `March ${pl(st.S.spendPush, 'more space', 'more spaces')}, paying supplies as usual. The card is discarded.`)) : []),
     ...(!can && (P.left > 0 || !p.supplies) ? foodChoices(p) : [])];
-  const ask = can ? `You can march ${pl(P.left, 'more space', 'more spaces')}. Go on, or end your turn?` : P.left > 0 ? (on.length ? 'You don’t have the supplies to go further.' : 'There is no way further on from here. End your turn, or go back?') : extra.length ? 'That’s the end of your march. End your turn, or use a card?' : 'That’s the end of your march.';
-  popUp([goal ? `You reach the ${MAPS[d].name}!` : stepped ? `You march to ${n.label ?? `space ${n.n}`}` : 'Your march', `${facts.length ? `<ul class="facts">${facts.join('')}</ul>` : ''}<h3>${ask}</h3><div class="pick march">${(can ? [...go, stay] : [stay]).join('')}${back.join('')}${extra.join('')}</div>`], true);
+  const again = P.left < 1 && G.canMarchAgain(st, p) ? choice({ type: 'again' }, 'Send another crew member', `March up to ${pl(st.S.marchByNavigation[p.skills.navigation] + G.marchExtra(p), 'more space', 'more spaces')} in this turn. You have ${pl(p.free, 'crew member')} left.`) : '';
+  if (st.S.manyCrew && P.left < 1 && P.found && p.free) fact(meeple(p.color, 30), 'You turned over new terrain, so your next crew member has to wait for your next turn.');
+  const ask = can ? `You can march ${pl(P.left, 'more space', 'more spaces')}. Go on, or end your turn?` : P.left > 0 ? (on.length ? 'You don’t have the supplies to go further.' : 'There is no way further on from here. End your turn, or go back?') : again ? `That’s the end of this march. End your turn, or ${extra.length ? 'keep going' : 'send another crew member'}?` : extra.length ? 'That’s the end of your march. End your turn, or use a card?' : 'That’s the end of your march.';
+  popUp([goal ? `You reach the ${MAPS[d].name}!` : stepped ? `You march to ${n.label ?? `space ${n.n}`}` : 'Your march', `${facts.length ? `<ul class="facts">${facts.join('')}</ul>` : ''}<h3>${ask}</h3><div class="pick march">${(can ? [...go, stay] : [stay]).join('')}${back.join('')}${again}${extra.join('')}</div>`], true);
 }
 /** After a move: was it part of this player's March, and what is there to tell? */
 function marchNews() {
@@ -492,6 +496,7 @@ function renderYou() {
 }
 const line = (l) => `<li class="${l.k ? `k-${l.k}` : ''}">${l.p === null ? '' : `<b>${st.players[l.p].name}</b> `}${esc(l.t)}</li>`;
 
+const btnsPush = (p) => p.hand.some((r) => card(r).spend === 'push') || G.held(p, G.SLEDGES).length > 0;
 function renderPrompt() {
   const p = mine(), el = $('#prompt'), P = st.pending;
   let say = '', btns = '';
@@ -503,12 +508,13 @@ function renderPrompt() {
   else if (P.kind === 'reveal') say = 'Turn over one hidden tile on this map: tap it.';
   else if (P.kind === 'march') {
     const ss = steps();
-    say = P.facing ? `${G.TERRAIN[st.maps[p.trip.dest].tiles[P.facing]]} ahead. It costs ${pl(G.stepCost(st, p, P.facing).cost, 'supply', 'supplies')} and you have ${p.supplies}. Going no further ends this March.` : P.left < 1 ? 'That’s the end of your march. End your turn, or use a card to go further.' : `${P.moved ? 'March on?' : P.drift ? 'The ice carries you. Where to?' : 'Where will you march?'} Tap a ringed space on the map, or choose here. You can go ${pl(P.left, P.moved ? 'more space' : 'space', P.moved ? 'more spaces' : 'spaces')} and have ${pl(p.supplies, 'supply', 'supplies')}.`;
+    say = P.facing ? `${G.TERRAIN[st.maps[p.trip.dest].tiles[P.facing]]} ahead. It costs ${pl(G.stepCost(st, p, P.facing).cost, 'supply', 'supplies')} and you have ${p.supplies}. Going no further ends this March.` : P.left < 1 ? `That’s the end of your march.${G.canMarchAgain(st, p) || btnsPush(p) ? ' End your turn, or go further.' : ''}` : `${P.moved ? 'March on?' : P.drift ? 'The ice carries you. Where to?' : 'Where will you march?'} Tap a ringed space on the map, or choose here. You can go ${pl(P.left, P.moved ? 'more space' : 'space', P.moved ? 'more spaces' : 'spaces')} and have ${pl(p.supplies, 'supply', 'supplies')}.`;
     btns = ss.filter((s) => !s.back).concat(ss.filter((s) => s.back)).flatMap((s) => (s.c.blocked ? [] : s.actions.map((a) => `<button class="btn${s.back ? '' : ' main'} small" data-act="do" data-a='${JSON.stringify(a.a)}' ${a.ok ? '' : 'disabled'}>${s.back ? 'Back to' : P.facing ? 'Go on to' : 'To'} ${s.name}: ${a.label}</button>`))).join('');
     if (P.peek && !P.moved) btns += ss.filter((s) => s.c.hidden).map((s) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'peek', node: s.to })}'>Balloon: look at ${s.name}</button>`).join('');
     if (!P.facing && !P.drift) btns += G.held(p, G.SLEDGES).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'sledge', card: r })}'>Use the ${esc(card(r).name)}</button>`).join('');
     btns += p.hand.filter((r) => card(r).spend === 'supply' ? p.supplies < G.shipCap(st, p) : card(r).spend === 'push' && !P.facing).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'spend', card: r })}'>Spend ${esc(card(r).name)}: ${card(r).spend === 'push' ? 'push' : 'supply'}</button>`).join('');
-    btns += `<button class="btn${P.left < 1 && !P.facing ? ' main' : ''} small" data-act="do" data-a='{"type":"stop"}'>${P.moved ? 'End turn' : 'Stay put and end turn'}</button>`;
+    btns += `<button class="btn${P.left < 1 && !P.facing ? ' main' : ''} small" data-act="do" data-a='{"type":"stop"}'>${P.moved || P.again ? 'End turn' : 'Stay put and end turn'}</button>`;
+    if (P.left < 1 && G.canMarchAgain(st, p)) btns += `<button class="btn small" data-act="do" data-a='{"type":"again"}'>Send another crew member</button>`;
   } else if (!p.free) { say = p.trip ? 'All your crew are placed. Come home.' : 'All your crew are placed. Set sail.'; btns = `<button class="btn main" data-act="${p.trip ? 'home' : 'sail'}">${p.trip ? 'Come home' : 'Set sail'}</button>`; }
   else say = p.trip ? `Your turn at ${placeName(p.trip.dest, p.trip.at)}: place a crew member, or come home.` : 'Your turn at home: place a crew member, or set sail.';
   if (myTurn() && p.supplies < G.shipCap(st, p)) btns += G.held(p, G.TINS).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'tins', card: r })}'>Open ${esc(card(r).name)}</button>`).join('');
@@ -519,7 +525,7 @@ function renderPrompt() {
 // ---------- dialogs ----------
 const dlg = $('#dlg');
 let D = null; // what the open dialog is choosing
-function open(title, body, foot = '') { dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : /class="pick march"/.test(body) ? 'Look at the map' : 'Close'}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : /class="pick march"/.test(body) ? 'Look at the map' : 'Close'}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
 function close() { D = null; if (dlg.open) dlg.close(); }
 dlg.addEventListener('close', () => { if (!dlg.open) D = null; }); // the event comes late, perhaps after another dialog opened
 dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
@@ -537,6 +543,10 @@ function chooseSpot(k) {
     const can = p.hand.filter((r) => card(r).deck === 'sci' && canUse(p, r));
     if (!can.length) return act({ type: 'place', spot: k });
     D = { kind: k, card: can[0], can };
+  } else if ((k === 'oddjobs' || k === 'camp') && S.manyCrew && p.free > 1) {
+    const max = k === 'camp' && !G.count(p, 'theatre-on-the-ice') ? Math.min(p.free, Math.max(1, Math.ceil((G.shipCap(st, p) - p.supplies) / G.campGain(st, p)))) : p.free;
+    if (max < 2) return act({ type: 'place', spot: k });
+    D = { kind: 'crew', spot: k, n: 1, max };
   } else return act({ type: 'place', spot: k });
   drawDialog();
 }
@@ -548,6 +558,10 @@ const skillPick = (p) => `<div class="pick">${SKILLS.map((k) => `<button data-ac
 function drawDialog() {
   const p = mine(), S = st.S, k = D.kind;
   if (k === 'supplies') return open('Buy supplies', `<div class="amount"><button class="btn" data-act="less" aria-label="Fewer">−</button><span class="big">${D.n}</span><button class="btn" data-act="more" aria-label="More">+</button><span>for ${D.n * S.supplyPrice} of your ${p.money} money</span></div><p>Your ship holds ${G.shipCap(st, p)}, and has ${p.supplies} now.</p>`, goBtn(`Buy ${D.n}`));
+  if (k === 'crew') {
+    const camp = D.spot === 'camp', gain = camp ? Math.min(G.shipCap(st, p) - p.supplies, D.n * G.campGain(st, p)) : D.n * S.oddJobs, f = camp ? D.n * G.count(p, 'theatre-on-the-ice') : 0;
+    return open(G.SPOT_NAMES[D.spot], `<p>How many crew will you send? You have ${p.free} left to place, and this takes one turn.</p><div class="amount"><button class="btn" data-act="less" aria-label="Fewer">−</button><span class="big">${D.n}</span><button class="btn" data-act="more" aria-label="More">+</button><span>for ${camp ? pl(gain, 'supply', 'supplies') : `${gain} money`}${f ? ` and ${f} fame` : ''}</span></div>`, goBtn(`Send ${D.n} crew`));
+  }
   if (k === 'techMarket' || k === 'sciMarket') {
     const m = st[k === 'techMarket' ? 'tech' : 'sci'].market, cost = D.cards.reduce((a, r) => a + S.marketPrices[m.indexOf(r)], 0), max = Math.min(S.buyLimit, S.handLimit - p.hand.length);
     return open(G.SPOT_NAMES[k], `<p>Choose 1${max > 1 ? ` or ${max}` : ''}. You have ${p.money} money.</p><div class="hand">${m.map((r, i) => cardHtml(r, { act: 'mark', pressed: D.cards.includes(r), price: S.marketPrices[i], off: !D.cards.includes(r) && (D.cards.length >= max || cost + S.marketPrices[i] > p.money) })).join('')}</div>`, goBtn(D.cards.length ? `Buy for ${cost}` : 'Buy', D.cards.length > 0));
@@ -571,6 +585,7 @@ function confirm() {
   if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at }); }
   const photos = d.photos && Object.fromEntries(Object.entries(d.photos).filter((x) => x[1]));
   if (k === 'home') return act({ type: 'home', ...(d.skill ? { skill: Array(G.levelsDue(st, mine())).fill(d.skill) } : {}), ...(photos ? { photos } : {}) });
+  if (k === 'crew') return act({ type: 'place', spot: d.spot, crew: d.n });
   act({ type: 'place', spot: k, ...(k === 'supplies' ? { n: d.n } : {}), ...(d.cards ? { cards: d.cards } : {}), ...(d.card ? { card: d.card } : {}), ...(d.skill ? { skill: d.skill } : {}), ...(photos ? { photos } : {}) });
 }
 function showCard(r) {
@@ -597,7 +612,9 @@ function chart() {
 }
 function results() {
   const extra = [['Turns taken', (p) => p.turns], ['Expeditions', (p) => p.trips], ['Goals reached', (p) => Object.keys(p.goals).length], ['Crew', (p) => p.crew], ['Money left', (p) => p.money]];
-  open(`${st.winners.map((i) => esc(st.players[i].name)).join(' and ')} ${st.winners.length > 1 ? 'share the win' : 'wins'}`, `${fameTable(st.players, extra)}${chart()}`, `<button class="btn" data-act="feedback">Give feedback</button><button class="btn" data-act="shareresult">Share the result</button>${guest() ? '' : `<button class="btn" data-act="report">Copy a report</button><button class="btn main" data-act="${host() ? 'rematch' : 'again'}">${host() ? 'Play again' : 'New game'}</button>`}`);
+  const N = newspaper(st, esc);
+  open(N.head, `${N.body}${chart()}<details><summary>All the figures</summary>${fameTable(st.players, extra)}</details><div class="row"><button class="btn" data-act="shareresult">Share the result</button><button class="btn" data-act="feedback">Give feedback</button>${guest() ? '' : '<button class="btn" data-act="report">Copy a report</button>'}</div>`, guest() ? '' : `<button class="btn main" data-act="${host() ? 'rematch' : 'again'}">${host() ? 'Play again' : 'New game'}</button>`);
+  dlg.scrollTop = 0;
 }
 /** Keeps a finished game in the list of past games. */
 function keepResult() { if (st?.over) X.rememberGame({ id: st.id, at: Date.now(), players: st.players.map((p) => ({ name: p.name, fame: p.fame, color: p.color, won: st.winners.includes(p.id) })), report: guest() ? null : reportText() }); }
@@ -661,7 +678,7 @@ function help() {
   <h3>Actions at home</h3><table class="ref">${row('Sponsors', `Gain ${S.sponsorBase} money, plus ${S.sponsorPerPublicity} for each publicity level. ${n('sponsors')}.`)}${row('Supplies', `Buy as many as your ship holds, for ${S.supplyPrice} money each. ${n('supplies')}.`)}${row('Markets', `Buy up to ${S.buyLimit} cards for ${S.marketPrices[0]} to ${S.marketPrices.at(-1)} money by their place in the row. All levels are shuffled together. ${n('techMarket')} at each.`)}${row('Workshop', `Play a technology card, if you have the skill it needs. ${n('workshop')}.`)}${row('Training', `Pay ${S.trainingCost} money to raise a skill by 1. ${n('training')}.`)}${row('Recruitment', `Pay ${S.recruitCost} money for another crew member. ${n('recruitment')}.`)}${row('Lecture hall', `${S.photoRule === 1 ? `Show photographs you have taken. Each earns its number in fame, plus up to ${Math.max(...S.photoFameByPublicity)} for publicity, and ${S.photoMoneyTimes} money for every point of its number.` : 'Turn photographs into fame or money.'} ${n('lecture')}.`)}${row('Odd jobs', `Gain ${S.oddJobs} money. Never full.`)}</table>
   <h3>Setting sail</h3><p>Choose a landing. The forecast shows the weather for the next four sailings, whoever makes them. Each time anyone sails, the cheapest card in each market leaves and the rest slide down.</p>
   <h3>Actions on the ice</h3><table class="ref">${row('March', `Move up to ${S.marchByNavigation[0]} to ${S.marchByNavigation[5]} spaces, depending on your navigation. Never full.`)}${row('Research', `Play a science card at a research site it allows, or take a reading for ${S.readingFame} fame. ${n('research')}.`)}${row('Photograph', `Take the photo token where you are. ${n('photograph')}.`)}${row('Build a depot', `Later, you enter this space for no supplies. ${n('depot')}.`)}${row('Make camp', `Gain ${pl(S.campSupplies, 'supply', 'supplies')}. Never full.`)}</table>
-  <h3>Marching</h3><p>Each space costs 1 supply, plus extra for bad terrain: blizzard ${S.terrainExtra.blizzard}, crevasses ${S.terrainExtra.crevasses}, open water ${S.terrainExtra.water}. Terrain is hidden until somebody marches there. If it turns out bad, you can pay, or stay put and end your March. Some spaces in the Northwest Passage are blocked by ice.</p><p>You can use somebody else’s depot for no supplies, but it gives them ${S.depotFame} of your fame.</p>
+  <h3>Marching</h3>${S.manyCrew ? '<p>After a March, you can send another crew member straight away, as long as you’ve turned over no new terrain this turn. You can also send several crew at once to Odd jobs or Make camp.</p>' : ''}<p>Each space costs 1 supply, plus extra for bad terrain: blizzard ${S.terrainExtra.blizzard}, crevasses ${S.terrainExtra.crevasses}, open water ${S.terrainExtra.water}. Terrain is hidden until somebody marches there. If it turns out bad, you can pay, or stay put and end your March. Some spaces in the Northwest Passage are blocked by ice.</p><p>You can use somebody else’s depot for no supplies, but it gives them ${S.depotFame} of your fame.</p>
   <h3>Cards</h3><p>Play a card for its effect, or spend it at any time on your turn for the symbol at the bottom: a supply, money, or one more space on a March. You can hold ${S.handLimit}. One science card of each of the four kinds makes a set worth ${S.setFame} fame.</p>
   <h3>Reading a science card</h3><p>The frame’s colour and the top icon show its kind. The dark tab shows where you can play it.</p><table class="ref">${FIELDS.map((f) => row(`<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 20)}</span>`, f)).join('')}${[[['any'], 'Any research site'], [['north'], 'Any North Pole site'], [['pass'], 'Any Northwest Passage site'], [['south'], 'Any South Pole site'], [['pin', 'south'], 'One place only, named on the card']].map(([k, t]) => row(`<span class="fld">${k.map((x) => icon(x, 20)).join(' ')}</span>`, t)).join('')}</table>
   <h3>Coming home</h3><p>If you went further than your own best at that destination, one skill of your choice goes up. Landing alone doesn’t count.</p>

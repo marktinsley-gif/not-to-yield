@@ -5,7 +5,7 @@
 //
 // For local tests, ?peerserver=host:port points at a private PeerJS server.
 
-export const PROTOCOL = 2; // raise this whenever the rules, the maps or these messages change
+export const PROTOCOL = 3; // raise this whenever the rules, the maps or these messages change
 const PREFIX = 'not-to-yield-table-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BEAT_MS = 4000; // both ends say "still here" this often: a page that dies sends no goodbye
@@ -102,6 +102,7 @@ export function cleanAction(a) {
       if (!word(a.spot)) return null;
       o.spot = a.spot;
       if (a.n !== undefined) { if (!Number.isInteger(a.n)) return null; o.n = a.n; }
+      if (a.crew !== undefined) { if (!Number.isInteger(a.crew)) return null; o.crew = a.crew; }
       if (a.cards !== undefined) { if (!words(a.cards)) return null; o.cards = [...a.cards]; }
       for (const k of ['card', 'skill']) if (a[k] !== undefined) { if (!word(a[k])) return null; o[k] = a[k]; }
       if (['techMarket', 'sciMarket'].includes(o.spot) && !o.cards) return null;
@@ -111,7 +112,7 @@ export function cleanAction(a) {
     case 'spend': return word(a.card) ? { ...o, card: a.card } : null;
     case 'step': return word(a.to) ? { ...o, to: a.to, ...(a.depot === true ? { depot: true } : {}) } : null;
     case 'peek': case 'reveal': return word(a.node) ? { ...o, node: a.node } : null;
-    case 'stop': return o;
+    case 'stop': case 'again': return o;
     case 'sledge': case 'tins': return a.card === undefined ? o : word(a.card) ? { ...o, card: a.card } : null;
     default: return null;
   }

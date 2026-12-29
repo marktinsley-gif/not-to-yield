@@ -233,3 +233,16 @@ dialog ol{margin:0;padding-left:22px}dialog details{border-top:1px solid #17262b
 .facts{list-style:none;margin:0;padding:0;display:grid;gap:9px}.facts li{display:grid;grid-template-columns:30px 1fr;gap:10px;align-items:center}
 .pick.march button{display:flex;align-items:center;gap:12px}.pick.march button span{display:grid;gap:2px}.pick.march img{width:58px;height:46px;object-fit:cover;border-radius:6px;flex:none}
 .pick.march .big{background:var(--go);min-height:72px}.pick.march .big b{font-size:22px}
+/* the end of the game: a newspaper */
+dialog.news{background:#efe5cd;width:min(760px,calc(100vw - 20px))}.news .foot{background:#efe5cd}.news #dlgt{order:-1;font-size:clamp(38px,10.5vw,64px);line-height:1;text-align:center;text-transform:uppercase;padding-top:74px;text-wrap:balance;overflow-wrap:anywhere}.news .dl{position:relative}
+.paper{display:grid;gap:12px;font-family:"Libre Caslon Text",Georgia,serif;font-size:15px;line-height:1.42}.paper p{margin:0}
+.mast{position:absolute;top:14px;left:18px;right:18px;text-align:center;border-bottom:4px double var(--ink);padding-bottom:7px;display:grid;gap:4px}.mast b{font-size:clamp(29px,8.4vw,44px);line-height:1;white-space:nowrap}.mast span{font-size:12.5px;line-height:1.2}
+.stand{font-style:italic;font-size:18px;text-align:center}
+.front{margin:0;border-bottom:1px solid var(--ink)}.front img{display:block;width:100%;height:clamp(200px,58vw,400px);object-fit:cover;filter:grayscale(1) sepia(.35) contrast(1.15);border:1px solid var(--ink)}.front figcaption{font-size:13px;font-style:italic;padding:5px 0 9px}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.cols2>div+div{border-left:1px solid var(--ink);padding-left:13px}.cols2 p{padding-bottom:10px}.paper h3{font-size:21px;line-height:1.1;padding-bottom:4px}
+.paper section{border-top:4px double var(--ink);padding-top:11px;display:grid;gap:10px;min-width:0}.paper h2{font-size:30px}
+.paper table{width:100%;border-collapse:collapse}.paper td,.paper th{padding:5px 3px;border-bottom:1px solid #17262b55;text-align:right;font-weight:400}.paper th{font-size:13px;font-style:italic}.paper td:first-child{text-align:left}.paper td .mp{vertical-align:-4px}.paper .w td{font-weight:700}
+.pmap{display:grid;gap:6px;padding-bottom:6px}.pmap h4{margin:0;display:flex;gap:7px;align-items:center;font:700 20px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}.pmap>div{pointer-events:none;border:1px solid var(--ink)}.pmap>div>svg{display:block;width:100%;height:auto}.pmap .halo{display:none}
+.pmap ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:3px 12px;font:600 15px/1.35 Barlow,sans-serif}.pmap li .mp{vertical-align:-4px}.pmap li span{font-weight:400}
+.palbum{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px}.palbum figure{margin:0}.palbum img{display:block;width:100%;height:78px;object-fit:cover;border:4px solid #fffaf0;box-shadow:0 1px 4px #0006;box-sizing:border-box}.palbum figcaption{font-size:12.5px;line-height:1.25;padding-top:4px}.palbum .mp{vertical-align:-4px}
+.paper .mp{display:inline-block;margin-right:2px}
