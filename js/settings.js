@@ -47,7 +47,7 @@ export const DEFAULTS = {
   photoMoneyTimes: 2,
   photoRule: 1, // 0: a lecture pays fame or money; 1: both; 2: fame when taken, and a lecture pays like sponsors plus the numbers
   // Fame for reaching a goal, 1st to 4th player
-  goals: { passage: [14, 9, 6, 4], north: [20, 13, 8, 5], south: [26, 17, 11, 7] },
+  goals: { passage: [28, 18, 12, 8], north: [40, 26, 16, 10], south: [52, 34, 22, 14] },
   goalsToEnd: 3,
   sharedEnd: 1, // 1: goals reached by anyone count towards the end; 0: one player must reach them all
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
