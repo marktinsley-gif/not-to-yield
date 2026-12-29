@@ -8,6 +8,7 @@ import { CARDS } from './cards.js';
 import { mapSvg, tileSvg } from './map.js';
 import * as X from './extras.js';
 import { PHOTOS } from './photos.js';
+import { EXPLORER_INFO } from './explorers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
 
@@ -48,7 +49,9 @@ setTimeout(() => CARDS.forEach((c) => { if (c.art) new Image().src = `img/cards/
 setTimeout(() => { for (const k in PHOTOS) new Image().src = `img/photos/${k}.jpg`; }, 3000); // so an enlarged card shows its picture at once
 
 // ---------- start screen ----------
-const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${n}</button>`).join('')}</div>`;
+const face = (n, big) => (EXPLORER_INFO[n].art ? `<img src="img/explorers/${EXPLORER_INFO[n].art}" alt="${big ? `Portrait of ${EXPLORER_INFO[n].full}` : ''}" width="480" height="600">` : `<span class="noface" aria-hidden="true">${EXPLORER_INFO[n].full.split(' ').map((w) => w[0]).join('')}</span>`);
+const whoCard = () => { const x = EXPLORER_INFO[prefs.who] ?? EXPLORER_INFO.Amundsen; return `<b>${x.full}</b><i>${x.life}</i><p>${x.bio}</p>${x.credit ? `<small>${x.credit}</small>` : ''}`; };
+const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${face(n)}<span>${n}</span></button>`).join('')}</div><div class="bio" aria-live="polite">${whoCard()}</div>`;
 const nameBox = () => `<label class="name">Your name<input id="name" value="${esc(prefs.name)}" maxlength="16" autocomplete="off" data-keep></label>`;
 const intro = '<p class="lead">Lead a polar expedition. Raise money and buy gear at home, sail for the North Pole, the South Pole or the Northwest Passage, and get as far as your crew and supplies allow. The most fame wins.</p>';
 const CREDITS = 'A playtest version. All explorers play the same way for now, and the numbers are first guesses. Most card pictures were made with AI. The ones worked up from expedition photographs carry a credit on the enlarged card. The ship at the top is the Terra Nova, from a photograph by Herbert Ponting, The Great White South, 1923. The pictures at the photograph spots are period photographs and prints, not AI. Map relief: Copernicus WorldDEM-90, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA. Coastlines: Natural Earth.';
@@ -677,7 +680,7 @@ function tour() { close(); X.startTour(TOUR, { view: (v) => { view = v; render()
 
 // ---------- input ----------
 const DO = {
-  who: (v) => { prefs.who = v; keepTyped(); store.set(PKEY, prefs); document.querySelectorAll('.who button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); },
+  who: (v) => { prefs.who = v; keepTyped(); store.set(PKEY, prefs); document.querySelectorAll('.who button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); const c = $('.bio'); if (c) c.innerHTML = whoCard(); },
   host: hostTable, reopen: reopenTable, deal, rematch, quit, joinlink: (v) => joinTable(v), joincode: () => { const c = normalCode($('#code').value); if (!c) { const e = $('#code'); e.setCustomValidity('Enter the five-letter code from your host.'); e.reportValidity(); e.addEventListener('input', () => e.setCustomValidity(''), { once: true }); return; } joinTable(c); },
   notable: () => { X.markTable(null); startScreen(); }, seat: (v) => { const s = net.table.seats[v]; s.kind = s.kind === 'bot' ? 'empty' : 'bot'; hostHooks.change(true); },
   invite: async (v, b) => { const c = net.table.code, how = await X.shareText(`Come and play ${GAME_NAME} with me, a board game about polar exploration: ${X.inviteLink(c)}\n\nIf it asks for a table code, it’s ${c}.`); if (how === 'copied') said(b, 'Copied. Paste it into a message'); if (how === 'failed') said(b, 'Couldn’t copy. Read out the code instead'); },
