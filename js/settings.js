@@ -45,7 +45,7 @@ export const DEFAULTS = {
   photoNumbers: { near: 2, middle: 3, far: 4, furthest: 5 }, // spaces 2-5, 6-9, 10-13, 14 and beyond
   photoFameByPublicity: [0, 0, 1, 1, 2, 2],
   photoMoneyTimes: 2,
-  photoRule: 0, // 0: a lecture pays fame or money; 1: both; 2: fame when taken, and a lecture pays like sponsors plus the numbers
+  photoRule: 1, // 0: a lecture pays fame or money; 1: both; 2: fame when taken, and a lecture pays like sponsors plus the numbers
   // Fame for reaching a goal, 1st to 4th player
   goals: { passage: [14, 9, 6, 4], north: [20, 13, 8, 5], south: [26, 17, 11, 7] },
   goalsToEnd: 3,
@@ -82,7 +82,7 @@ export const EDITABLE = [
   ]],
   ['Photographs', [
     ['photoNumbers.near', 'Token on spaces 2 to 5'], ['photoNumbers.middle', 'Token on spaces 6 to 9'], ['photoNumbers.far', 'Token on spaces 10 to 13'],
-    ['photoNumbers.furthest', 'Token on spaces 14 and beyond'], ['photoFameByPublicity', 'Extra fame, publicity 0 to 5'], ['photoMoneyTimes', 'Money for each number on the token'],
+    ['photoNumbers.furthest', 'Token on spaces 14 and beyond'], ['photoFameByPublicity', 'Extra fame, publicity 0 to 5'], ['photoMoneyTimes', 'Money for each number on the token'], ['photoRule', 'A lecture pays: 1 for fame and money, 0 for one of them'],
   ]],
   ['Length and levels', [['goalsToEnd', 'Goals reached to end the game'], ['sharedEnd', 'Who must reach them: 1 for anyone, 0 for one player'], ['turnLimit', 'Turns each before the game ends (0 for no limit)'], ['bestLevels', 'Levels for beating your best']]],
 ];

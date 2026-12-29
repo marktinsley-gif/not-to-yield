@@ -43,6 +43,7 @@ for c in C:
     if c.get('map'): c['map']={'South Pole':'south','North Pole':'north','Northwest Passage':'passage'}[c['map']]
     if c.get('stop'):
         c['node']=next(k for k,v in M[c['map']]['nodes'].items() if v.get('label')==c['stop']); assert M[c['map']]['nodes'][c['node']].get('site')
+    if c.get('effect'): c['effect']=c['effect'].replace('1 more fame or 2 more money','1 more fame and 2 more money')  # a lecture pays both
     if c['deck']=='tech': c.pop('fame')
     a=ART.get(c['name'])
     if a: c.update(history=a['history'],art=a['file'],focus=a['focus'],credit=a['credit'])
