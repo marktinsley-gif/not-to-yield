@@ -247,3 +247,14 @@ dialog.news{background:#efe5cd;width:min(760px,calc(100vw - 20px))}.news .foot{b
 .palbum{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px}.palbum figure{margin:0}.palbum img{display:block;width:100%;height:78px;object-fit:cover;border:4px solid #fffaf0;box-shadow:0 1px 4px #0006;box-sizing:border-box}.palbum figcaption{font-size:12.5px;line-height:1.25;padding-top:4px}.palbum .mp{vertical-align:-4px}
 .paper .mp{display:inline-block;margin-right:2px}
 .hazard.low img{height:clamp(96px,15vh,150px)}.hazard.low{margin:0}
+/* where to sail: three columns, with every row lined up */
+.ports{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(7,auto);column-gap:6px}
+.port{grid-row:span 7;display:grid;grid-template-rows:subgrid;border:2px solid var(--ink);border-radius:11px;overflow:hidden;text-align:center;background:#fff}.port.on{box-shadow:0 0 0 4px var(--go)}.port p{margin:0}
+.port h3{color:#fff;font-size:20px;line-height:1.05;display:grid;justify-items:center;align-content:center;gap:5px;padding:9px 3px;background-size:cover;background-position:center}
+.p-north{background-image:linear-gradient(#0a343cb0,#0a343cee),url(../img/north.jpg)}.p-passage{background-image:linear-gradient(#0a343cb0,#0a343cee),url(../img/passage.jpg)}.p-south{background-image:linear-gradient(#0a343cb0,#0a343cee),url(../img/south.jpg)}
+.wx{display:grid;justify-items:center;align-content:center;gap:2px;padding:8px 5px}.wx b{font-size:16.5px;line-height:1.15}.wx small{font-size:13px;line-height:1.2}
+.x-fair{background:#ffe08a}.x-calm{background:#d5e8ea}.x-storm{background:#4b5a66;color:#fff}.x-ice{background:#b9d3f2}
+.port .c{display:grid;align-content:center;border-bottom:1px solid #17262b26;font-size:13px;line-height:1.15;padding:8px 3px}.port .c b{font:700 26px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+.there{display:flex;justify-content:center;align-items:center;min-height:40px;font-size:13px;color:#4f5f65}
+.from{display:grid;gap:6px;padding:4px 7px 8px;align-content:start}.from button{min-height:52px;border:2px solid var(--ink);border-radius:8px;background:var(--homel);font-weight:600;font-size:14.5px;line-height:1.1;padding:4px}.from button[aria-pressed=true]{background:var(--ink);color:#fff}
+@media(min-width:700px){.ports{column-gap:12px}.wx small,.port .c,.there{font-size:15px}.port h3{font-size:25px}.from button{font-size:16px}}

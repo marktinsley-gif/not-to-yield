@@ -583,15 +583,30 @@ function drawDialog() {
   if (k === 'training') return open('Training', `<p>Costs ${S.trainingCost} of your ${p.money} money.</p>${skillPick(p)}`, goBtn('Train', !!D.skill));
   if (k === 'lecture') return open('Lecture hall', `<p>${S.photoRule === 1 ? 'Each photograph you show earns fame and money. You can keep any for later.' : 'Choose fame or money for each photograph, or keep it for later.'}</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
   if (k === 'sail') {
-    const opts = ['north', 'passage', 'south'].flatMap((d) => G.landings(d).map((at) => [d, at]));
-    return open(p.free ? 'Set sail' : 'Time to set sail', `${p.free ? '' : scene('booths-gin', '50% 40%', 'All your crew are placed.')}<p>You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''}</p><div class="pick">${opts.map(([d, at]) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}"><b>${MAPS[d].name}, from ${MAPS[d].nodes[at].label}</b><small>${G.WEATHER[st.forecast[0][d]]}: ${wxText(p, d)}. ${p.goals[d] ? 'You have reached this goal.' : `Goal at ${MAPS[d].nodes[G.goalOf[d]].n} for ${S.goals[d][st.maps[d].finishers.length] ?? 0} fame. ${p.best[d] === 1 ? 'Your first try' : `Your best is ${p.best[d]}`}.`}</small></button>`).join('')}</div>`, goBtn('Set sail', !!D.land));
+    const cards = ['north', 'passage', 'south'].map((d) => {
+      const w = st.forecast[0][d], n = MAPS[d].nodes[G.goalOf[d]].n, came = st.maps[d].finishers.length, there = st.players.filter((q) => q !== p && q.trip?.dest === d);
+      const row = (v, t) => `<p class="c"><b>${v}</b>${t}</p>`, name = (at) => MAPS[d].nodes[at].label.replace('frozen into the ice, 1893', 'in the ice');
+      return `<section class="port${D.land?.startsWith(`${d}:`) ? ' on' : ''}" aria-label="${MAPS[d].name}"><h3 class="p-${d}">${icon(d === 'passage' ? 'pass' : d, 34)}${MAPS[d].name}</h3>
+      <p class="wx x-${w}">${wxIcon(w)}<b>${G.WEATHER[w]}</b><small>${cap(wxText(p, d))}</small></p>
+      ${row(n - 1, 'spaces to goal')}${p.goals[d] ? row('–', `you came ${ord(p.goals[d])}`) : row(S.goals[d][came] ?? 0, `fame if ${ord(came + 1)}`)}${row(p.best[d] < 2 ? '–' : p.best[d], 'your best space')}
+      <p class="there">${there.length ? there.map((q) => `<span role="img" aria-label="${esc(q.name)} is there">${meeple(q.color, 24)}</span>`).join('') : 'Nobody there'}</p>
+      <div class="from">${G.landings(d).map((at) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}">${name(at)}</button>`).join('')}</div></section>`;
+    }).join('');
+    return open(p.free ? 'Set sail' : 'Time to set sail', `<p>${p.free ? '' : 'All your crew are placed. '}You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''} Choose where to land.</p><div class="ports">${cards}</div>`, goBtn('Set sail', !!D.land));
   }
   if (k === 'home') {
     const due = G.levelsDue(st, p), wireless = G.has(p, 'wireless') && p.photos.length;
     return open(p.free ? 'Come home' : 'Time to come home', `${p.free ? '' : scene('terra-nova', '50% 45%', 'All your crew are placed.')}<p>${due ? `You reached space ${p.trip.far}, beating your best${p.best[p.trip.dest] > 1 ? ` of ${p.best[p.trip.dest]}` : ''}. Choose a skill to go up.` : `You reached space ${p.trip.far}. That doesn’t beat your best, so no skill goes up.`}${p.free ? ` ${pl(p.free, 'crew member')} could still be used here.` : ''}</p>${due ? skillPick(p) : ''}${wireless ? `<h3>Send photographs by Wireless</h3>${photoRows(p)}` : ''}`, goBtn('Come home', !due || !!D.skill));
   }
 }
-const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for the extra supply' : '1 more supply', calm: 'no change', storm: p.supplies ? '1 supply lost' : 'nothing to lose', ice: 'the first space costs 1 extra supply' }[w]; };
+const WX_ART = {
+  fair: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300L7 7M17 17l1.700 1.700M18.700 5.300L17 7M7 17l-1.700 1.700"/>',
+  calm: '<path d="M3 8c3-2.500 6-2.500 9 0s6 2.500 9 0M3 13c3-2.500 6-2.500 9 0s6 2.500 9 0M3 18c3-2.500 6-2.500 9 0s6 2.500 9 0"/>',
+  storm: '<path d="M7 14.500a4 4 0 0 1 .3-8 5.500 5.500 0 0 1 10.400 1.700 3.200 3.200 0 0 1-.7 6.300M12.500 11l-3 5h4l-2.500 5"/>',
+  ice: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
+};
+const wxIcon = (w) => `<svg class="ic" aria-hidden="true" width="34" height="34" viewBox="0 0 24 24">${WX_ART[w]}</svg>`;
+const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for more supplies' : '1 more supply', calm: 'no change', storm: p.supplies ? 'lose 1 supply' : 'nothing to lose', ice: 'first space costs 1 more' }[w]; };
 function confirm() {
   const d = D, k = d.kind;
   if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at }); }
