@@ -195,11 +195,7 @@ function undoOnline(i) { const u = undo.pop(), n = st.logN; st = u.st; st.logN =
 /** One move, by anyone, on the device that runs the game. */
 function play(i, a) {
   const before = st;
-  let next = G.applyAction(st, { ...a, player: i });
-  const P = next.pending, q = next.players[i];
-  // A March with nothing left to spend on it finishes by itself.
-  if (P.kind === 'march' && P.player === i && !P.facing && P.left < 1 && !q.hand.some((r) => card(r).spend === 'push') && !G.held(q, G.SLEDGES).length) next = G.applyAction(next, { type: 'stop' });
-  st = next;
+  st = G.applyAction(st, { ...a, player: i });
   if (host()) { net.table.n++; if (undo.at(-1)?.by !== i || revealed(before, st)) undo = []; if (!revealed(before, st)) undo.push({ st: before, by: i }); }
   else { undo.push(before); if (undo.length > 12) undo.shift(); }
   if (i === me) { picked = null; follow(before); close(); }
@@ -215,7 +211,7 @@ function newGame() {
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   begin();
 }
-function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); }
+function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); else if (marching() && (st.pending.facing || st.pending.moved)) marchPop(null); }
 function resume(d) { ({ st, me } = d); notes = d.notes ?? []; undo = d.undo ?? []; ended = st.over; heard = null; net = null; begin(); }
 
 // ---------- playing ----------
@@ -225,10 +221,11 @@ function act(a) {
 }
 /** After this player's own move, show the part of the screen they need next. */
 function follow(before) {
+  popFrom = before;
   const was = before.players[me], now = mine(), wasMarch = before.pending.kind === 'march' && before.pending.player === me, isMarch = st.pending.kind === 'march' && st.pending.player === me;
   if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = 'act'; } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = 'act';
 }
-function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
+function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
 /** Sounds, and a sign that it's your turn. */
 function noise() {
   const n = st.logN ?? 0, mineNow = myTurn() && !st.over, lines = heard !== null && n > heard && n - heard < 20 ? st.log.slice(heard - n) : [];
@@ -332,13 +329,20 @@ const WX = { fair: 'Fair +1', calm: 'Calm', storm: 'Storm −1', ice: 'Heavy ice
 const forecast = () => `<div class="mk"><h3>Forecast for the next four sailings</h3><table class="fc"><thead><tr><td></td>${['Next', '2nd', '3rd', '4th'].map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${['north', 'passage', 'south'].map((d) => `<tr><th>${MAPS[d].name}</th>${st.forecast.map((f) => `<td class="${f[d] === 'ice' ? 'w-ice' : f[d]}">${WX[f[d]]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 const legend = () => `<div class="mk"><h3>Cost to enter a space</h3><div class="row" style="gap:6px 14px;font-size:15px">${Object.keys(TILE).map((t) => `<span class="row" style="gap:6px"><svg width="28" height="28" viewBox="-22 -22 44 44">${tileSvg(t)}</svg>${G.TERRAIN[t]}${t === 'blocked' ? '' : `: ${1 + G.extraFor(st, mine(), t)}`}</span>`).join('')}</div></div>`;
 
+/** Two unnamed spaces can have the same number, so say where each is on the map. */
+function whichWay(t, to) {
+  const N = MAPS[t.dest].nodes, n = N[to], twins = G.NEXT[t.dest][t.at].map((k) => N[k]).filter((x) => x !== n && !x.label && x.n === n.n);
+  if (n.label || !twins.length) return '';
+  const wide = Math.max(...twins.map((x) => Math.abs(x.x - n.x))) >= Math.max(...twins.map((x) => Math.abs(x.y - n.y))), v = (x) => (wide ? x.x : x.y);
+  return `, ${twins.every((x) => v(x) > v(n)) ? (wide ? 'on the left' : 'the upper one') : twins.every((x) => v(x) < v(n)) ? (wide ? 'on the right' : 'the lower one') : 'in the middle'}`;
+}
 /** Every way to take one step from here: { to, label, actions: [{ label, action, ok }] }. */
 function steps() {
   if (!myTurn() || st.pending.kind !== 'march') return [];
   const p = mine(), t = p.trip, P = st.pending;
   if (P.left < 1) return [];
   return (P.facing ? [P.facing] : G.NEXT[t.dest][t.at]).map((to) => {
-    const c = G.stepCost(st, p, to), n = MAPS[t.dest].nodes[to], name = n.label ? `${n.label} (${n.n})` : `space ${n.n}`;
+    const c = G.stepCost(st, p, to), n = MAPS[t.dest].nodes[to], name = n.label ? `${n.label} (${n.n})` : `space ${n.n}${whichWay(t, to)}`;
     const o = { to, name, c, back: n.n < MAPS[t.dest].nodes[t.at].n, actions: [] };
     if (c.blocked) return o;
     if (c.depot === 'own') o.actions.push({ label: 'your depot, no supplies', a: { type: 'step', to }, ok: true });
@@ -350,6 +354,77 @@ function steps() {
     return o;
   });
 }
+// ---------- a March, told in pop-ups ----------
+const OBSTACLE = {
+  blizzard: { art: 'home-of-the-blizzard', at: '50% 22%', title: 'A blizzard', go: 'Push on through' },
+  crevasses: { art: 'rope-ladder', at: '50% 32%', title: 'Crevasses', go: 'Cross them' },
+  water: { art: 'the-floating-barrier', at: '50% 62%', title: 'Open water', go: 'Get across' },
+  blocked: { art: 'erebus-and-terror', at: '50% 60%', title: 'Blocked by ice' },
+};
+const SAVER = { blizzard: 'netsilik-clothing', crevasses: 'rope-ladder', water: 'halkett-boat' };
+let popFrom = null; // the game before the move just made
+const marching = () => myTurn() && st.pending.kind === 'march';
+const spaceName = (d, k) => { const n = MAPS[d].nodes[k]; return n.label ? `${n.label} (space ${n.n})` : `space ${n.n}`; };
+const tileIcon = (t, s = 34) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="-22 -22 44 44">${tileSvg(t)}</svg>`;
+const banner = (t) => `<div class="hazard"><img src="img/cards/${OBSTACLE[t].art}.jpg" alt="" style="object-position:${OBSTACLE[t].at}">${tileIcon(t, 68)}</div>`;
+const choice = (a, title, small, o = {}) => `<button class="${o.big ? 'big' : ''}" data-act="do" data-sure="${o.sure ? 1 : ''}" data-a='${JSON.stringify(a)}' ${o.off ? 'disabled' : ''}>${o.img ? `<img src="img/cards/${o.img}" alt="">` : ''}<span><b>${title}</b><small>${small}</small></span></button>`;
+const cardChoice = (r, a, small) => choice(a, `${a.type === 'spend' ? 'Spend' : a.type === 'tins' ? 'Open' : 'Use'} ${esc(card(r).name)}`, small, { img: card(r).art });
+const foodChoices = (p) => (p.supplies >= G.shipCap(st, p) ? [] : [
+  ...p.hand.filter((r) => card(r).spend === 'supply').map((r) => cardChoice(r, { type: 'spend', card: r }, `Take ${pl(st.S.spendSupply, 'supply', 'supplies')}. The card is discarded.`)),
+  ...G.held(p, G.TINS).map((r) => cardChoice(r, { type: 'tins', card: r }, `Take up to ${G.TINS[card(r).id].n} supplies. It works once.`))]);
+function popUp(html, live) { open(...html); D = live ? { kind: 'march' } : null; }
+/** Something hard is in the way. known: it was already face up, so choosing another way is still possible. */
+function obstaclePop(to, known) {
+  const p = mine(), t = p.trip, tile = st.maps[t.dest].tiles[to], c = G.stepCost(st, p, to), here = spaceName(t.dest, t.at), extra = tile ? G.extraFor(st, p, tile) : 0, O = OBSTACLE[tile], ok = c.cost <= p.supplies;
+  const why = [extra && `${1} to march and ${extra} more for the ${G.TERRAIN[tile].toLowerCase()}`, t.heavy && '1 more for heavy ice on your first space'].filter(Boolean).join(', and ');
+  const ways = [choice({ type: 'step', to }, `${O?.go ?? 'March on'}: pay ${pl(c.cost, 'supply', 'supplies')}`, ok ? `You go on to ${spaceName(t.dest, to)} and have ${p.supplies - c.cost} left.` : `You have only ${p.supplies}.`, { big: ok, off: !ok, sure: true })];
+  if (c.other !== null && c.other !== undefined && c.cost > 0) ways.push(choice({ type: 'step', to, depot: true }, `Use ${esc(st.players[c.other].name)}’s depot`, `It costs no supplies, but you give ${esc(st.players[c.other].name)} ${st.S.depotFame} fame.`, { sure: true }));
+  if (!ok) ways.push(...foodChoices(p));
+  ways.push(known ? '<button data-act="close"><span><b>Choose another way</b><small>You haven’t moved yet.</small></span></button>' : choice({ type: 'stop' }, 'Stay put and end your turn', `You stay at ${here}.`, { big: !ok }));
+  popUp([O ? `${O.title} ahead` : 'Not enough supplies', `${O ? banner(tile) : ''}<p>${known ? 'This is the way to' : 'You uncover the way to'} ${spaceName(t.dest, to)}. ${O ? `It costs ${pl(c.cost, 'supply', 'supplies')}${why ? `: ${why}` : ''}.` : `The going is clear, but it still costs ${pl(c.cost, 'supply', 'supplies')}${t.heavy ? ', including 1 for heavy ice' : ''}.`} You have ${p.supplies}.</p><h3>What will you do?</h3><div class="pick march">${ways.join('')}</div>`], true);
+}
+/** What the last move did, then what can be done next. */
+function marchPop(before) {
+  const p = mine(), t = p.trip, P = st.pending, m = st.maps[t.dest];
+  if (P.facing) return obstaclePop(P.facing);
+  const was = before?.players[me], d = t.dest, n = MAPS[d].nodes[t.at], stepped = was?.trip && was.trip.at !== t.at, tile = m.tiles[t.at], facts = [], fact = (i, s) => facts.push(`<li>${i}<span>${s}</span></li>`);
+  const goal = stepped && !was.goals[d] && p.goals[d];
+  if (goal) fact(icon('fame', 30), `You are ${ord(p.goals[d])} to get here, for <b>${st.S.goals[d][p.goals[d] - 1] ?? 0} fame</b>.`);
+  if (stepped) {
+    const fresh = tile && !before.maps[d].shown[t.at], paid = was.supplies - p.supplies, saver = SAVER[tile] && G.extraFor(st, p, tile) === 0 && p.tech.find((r) => (card(r).fx ?? card(r).id) === SAVER[tile]), lost = was.fame - p.fame;
+    if (tile) fact(tileIcon(tile, 30), `${tile === 'clear' ? (fresh ? 'You uncover clear going' : 'The going is clear') : `${fresh ? 'You uncover' : 'You get past'} ${{ blizzard: fresh ? 'a blizzard' : 'the blizzard', crevasses: fresh ? 'crevasses' : 'the crevasses', water: fresh ? 'open water' : 'the open water' }[tile] ?? 'the ice'}`}${saver ? `, and your ${esc(card(saver).name)} card saves you the extra supplies` : ''}.`);
+    fact(icon('supply', 30), `${paid > 0 ? `You pay ${pl(paid, 'supply', 'supplies')}` : m.depots[t.at] === me ? 'Your depot means you pay nothing' : lost > 0 ? `You use a depot, pay no supplies and give its owner ${lost} fame` : 'You pay no supplies'}. You have ${p.supplies} left.`);
+    if (n.n > p.best[d] && !(was.trip.far > p.best[d])) fact(icon('training', 30), 'This is your furthest yet here, so a skill goes up when you come home.');
+    if (m.photos[t.at]) fact(icon('publicity', 30), `There is a photograph to take here, worth ${m.photos[t.at]}.`);
+    if (n.site) fact(icon('science', 30), 'This is a research site.');
+  } else if (before) {
+    const k = G.NEXT[d][t.at].find((x) => m.shown[x] && !before.maps[d].shown[x]);
+    if (k) fact(tileIcon(m.tiles[k], 30), `You look ahead and see ${G.TERRAIN[m.tiles[k]].toLowerCase()} at ${spaceName(d, k)}.`);
+    const more = P.left - (before.pending.left ?? 0), food = p.supplies - was.supplies;
+    if (more > 0) fact(icon('push', 30), `You gain ${pl(more, 'more space', 'more spaces')}${P.freeSteps ? `, and ${pl(P.freeSteps, 'space')} will cost no supplies` : ''}.`);
+    if (food > 0) fact(icon('supply', 30), `You take ${pl(food, 'supply', 'supplies')}. You have ${p.supplies}.`);
+  }
+  const ss = steps(), on = ss.filter((s) => !s.back && !s.c.blocked), can = on.some((s) => s.actions.some((a) => a.ok)), stay = choice({ type: 'stop' }, 'End turn', P.moved ? `Stay at ${spaceName(d, t.at)}.` : `Stay at ${spaceName(d, t.at)} without marching.`, { big: !can });
+  const go = can ? on.flatMap((s) => s.actions.map((a) => choice(a.a, `March on to ${spaceName(d, s.to)}${whichWay(t, s.to)}`, `${cap(a.label)}${!s.c.hidden && s.c.tile && s.c.tile !== 'clear' ? `, ${G.TERRAIN[s.c.tile].toLowerCase()}` : ''}`, { off: !a.ok, big: a.ok && on.length === 1 && a === s.actions[0] }))) : [];
+  const back = P.left < 1 ? [] : ss.filter((s) => s.back && !s.c.blocked).flatMap((s) => s.actions.map((a) => choice(a.a, `March back to ${spaceName(d, s.to)}`, cap(a.label), { off: !a.ok })));
+  const extra = [...(P.drift ? [] : G.held(p, G.SLEDGES).map((r) => cardChoice(r, { type: 'sledge', card: r }, `March ${G.SLEDGES[card(r).id]} more spaces for no supplies. It works once.`))),
+    ...(P.left < 1 ? p.hand.filter((r) => card(r).spend === 'push').map((r) => cardChoice(r, { type: 'spend', card: r }, `March ${pl(st.S.spendPush, 'more space', 'more spaces')}, paying supplies as usual. The card is discarded.`)) : []),
+    ...(!can && (P.left > 0 || !p.supplies) ? foodChoices(p) : [])];
+  const ask = can ? `You can march ${pl(P.left, 'more space', 'more spaces')}. Go on, or end your turn?` : P.left > 0 ? (on.length ? 'You don’t have the supplies to go further.' : 'There is no way further on from here. End your turn, or go back?') : extra.length ? 'That’s the end of your march. End your turn, or use a card?' : 'That’s the end of your march.';
+  popUp([goal ? `You reach the ${MAPS[d].name}!` : stepped ? `You march to ${n.label ?? `space ${n.n}`}` : 'Your march', `${facts.length ? `<ul class="facts">${facts.join('')}</ul>` : ''}<h3>${ask}</h3><div class="pick march">${(can ? [...go, stay] : [stay]).join('')}${back.join('')}${extra.join('')}</div>`], true);
+}
+/** After a move: was it part of this player's March, and what is there to tell? */
+function marchNews() {
+  const b = popFrom; popFrom = null;
+  if (!b || st.over || X.touring() || b.pending.kind !== 'march' || b.pending.player !== me) return;
+  const was = b.players[me], now = mine();
+  if (marching()) { const sig = (s) => JSON.stringify([s.pending, s.players[me].trip.at, s.players[me].supplies, s.maps[now.trip.dest].shown]); if (sig(b) !== sig(st)) marchPop(b); return; }
+  const k = was.trip && now.trip && G.NEXT[was.trip.dest][was.trip.at].find((x) => st.maps[was.trip.dest].shown[x] && !b.maps[was.trip.dest].shown[x] && st.maps[was.trip.dest].tiles[x] === 'blocked');
+  if (k) popUp(['Blocked by ice', `${banner('blocked')}<p>You uncover the way to ${spaceName(was.trip.dest, k)}, and thick ice blocks it. Nobody can get through${st.players.some((q) => G.shipIs(q, 'gjoa')) ? ', except in the Gjøa' : ''}.</p><p>You stay at ${spaceName(was.trip.dest, was.trip.at)}, and your turn is over. It costs you no supplies.</p>`], false);
+}
+/** A step onto hard terrain that is already face up asks first. */
+function hard(a) { const p = mine(); if (a.type !== 'step' || a.depot || !marching() || st.pending.facing) return false; const c = G.stepCost(st, p, a.to); return !c.hidden && !c.blocked && c.depot !== 'own' && c.cost > 0 && !!OBSTACLE[c.tile] && G.extraFor(st, p, c.tile) > 0; }
+function go(a, sure) { if (!sure && hard(a)) return obstaclePop(a.to, true); act(a); }
 function renderMap() {
   const go = {};
   if (tab === mine().trip?.dest) for (const s of steps()) if (s.actions.some((a) => a.ok)) go[s.to] = `March here, ${s.actions[0].label}`;
@@ -360,12 +435,20 @@ function renderMap() {
   <div class="mapbox${prefs.close ? ' close' : ''}" data-tab="${tab}">${mapSvg(st, tab, go, picked)}</div>
   <div class="under"><span>${picked ? describe(tab, picked) : 'Tap a space to see what is there.'}</span><span class="goal">${mine().goals[tab] ? `You reached this goal ${ord(mine().goals[tab])}.` : m.finishers.length < 4 ? `Next to arrive gets ${S[m.finishers.length] ?? 0} fame` : ''}</span></div>`;
   const b = $('.mapbox');
+  if (keep && b.clientWidth) fitMap(b);
   if (keep) [b.scrollLeft, b.scrollTop] = keep; else centre();
 }
 const ord = (n) => ['', 'first', 'second', 'third', 'fourth'][n];
+/** On a phone, the choices of a March must not hide the part of the map they are about. */
+function fitMap(b) {
+  b.style.maxHeight = '';
+  const room = $('#prompt').getBoundingClientRect().top - b.getBoundingClientRect().top;
+  if (marching() && innerWidth < 900 && room > 150 && room < b.clientHeight) b.style.maxHeight = `${room}px`;
+}
 function centre(smooth) {
   const b = $('.mapbox'), t = mine().trip;
   if (!b?.clientWidth) return;
+  fitMap(b);
   const n = t?.dest === tab ? MAPS[tab].nodes[t.at] : Object.values(MAPS[tab].nodes).find((x) => x.start), k = $('svg', b).clientWidth / MAPS[tab].w;
   b.scrollTo({ left: n.x * k - b.clientWidth / 2, top: n.y * k - b.clientHeight / 2, behavior: smooth ? 'smooth' : 'auto' });
 }
@@ -417,12 +500,12 @@ function renderPrompt() {
   else if (P.kind === 'reveal') say = 'Turn over one hidden tile on this map: tap it.';
   else if (P.kind === 'march') {
     const ss = steps();
-    say = P.facing ? `${G.TERRAIN[st.maps[p.trip.dest].tiles[P.facing]]} ahead. It costs ${pl(G.stepCost(st, p, P.facing).cost, 'supply', 'supplies')} and you have ${p.supplies}. Going no further ends this March.` : `${P.drift ? 'The ice carries you' : 'March'}: ${pl(P.left, 'space')} left, ${pl(p.supplies, 'supply', 'supplies')}.`;
+    say = P.facing ? `${G.TERRAIN[st.maps[p.trip.dest].tiles[P.facing]]} ahead. It costs ${pl(G.stepCost(st, p, P.facing).cost, 'supply', 'supplies')} and you have ${p.supplies}. Going no further ends this March.` : P.left < 1 ? 'That’s the end of your march. End your turn, or use a card to go further.' : `${P.moved ? 'March on?' : P.drift ? 'The ice carries you. Where to?' : 'Where will you march?'} Tap a ringed space on the map, or choose here. You can go ${pl(P.left, P.moved ? 'more space' : 'space', P.moved ? 'more spaces' : 'spaces')} and have ${pl(p.supplies, 'supply', 'supplies')}.`;
     btns = ss.filter((s) => !s.back).concat(ss.filter((s) => s.back)).flatMap((s) => (s.c.blocked ? [] : s.actions.map((a) => `<button class="btn${s.back ? '' : ' main'} small" data-act="do" data-a='${JSON.stringify(a.a)}' ${a.ok ? '' : 'disabled'}>${s.back ? 'Back to' : P.facing ? 'Go on to' : 'To'} ${s.name}: ${a.label}</button>`))).join('');
     if (P.peek && !P.moved) btns += ss.filter((s) => s.c.hidden).map((s) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'peek', node: s.to })}'>Balloon: look at ${s.name}</button>`).join('');
     if (!P.facing && !P.drift) btns += G.held(p, G.SLEDGES).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'sledge', card: r })}'>Use the ${esc(card(r).name)}</button>`).join('');
     btns += p.hand.filter((r) => card(r).spend === 'supply' ? p.supplies < G.shipCap(st, p) : card(r).spend === 'push' && !P.facing).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'spend', card: r })}'>Spend ${esc(card(r).name)}: ${card(r).spend === 'push' ? 'push' : 'supply'}</button>`).join('');
-    btns += `<button class="btn small" data-act="do" data-a='{"type":"stop"}'>${P.moved ? 'Stop here' : 'Stay put'}</button>`;
+    btns += `<button class="btn${P.left < 1 && !P.facing ? ' main' : ''} small" data-act="do" data-a='{"type":"stop"}'>${P.moved ? 'End turn' : 'Stay put and end turn'}</button>`;
   } else if (!p.free) { say = p.trip ? 'All your crew are placed. Come home.' : 'All your crew are placed. Set sail.'; btns = `<button class="btn main" data-act="${p.trip ? 'home' : 'sail'}">${p.trip ? 'Come home' : 'Set sail'}</button>`; }
   else say = p.trip ? `Your turn at ${placeName(p.trip.dest, p.trip.at)}: place a crew member, or come home.` : 'Your turn at home: place a crew member, or set sail.';
   if (myTurn() && p.supplies < G.shipCap(st, p)) btns += G.held(p, G.TINS).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'tins', card: r })}'>Open ${esc(card(r).name)}</button>`).join('');
@@ -433,7 +516,7 @@ function renderPrompt() {
 // ---------- dialogs ----------
 const dlg = $('#dlg');
 let D = null; // what the open dialog is choosing
-function open(title, body, foot = '') { dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function open(title, body, foot = '') { dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : /class="pick march"/.test(body) ? 'Look at the map' : 'Close'}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
 function close() { D = null; if (dlg.open) dlg.close(); }
 dlg.addEventListener('close', () => { if (!dlg.open) D = null; }); // the event comes late, perhaps after another dialog opened
 dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
@@ -612,7 +695,7 @@ const DO = {
   less: () => { D.n = Math.max(1, D.n - 1); drawDialog(); }, more: () => { D.n = Math.min(D.max, D.n + 1); drawDialog(); },
   mark: (v) => { D.cards = D.cards.includes(v) ? D.cards.filter((r) => r !== v) : [...D.cards, v]; drawDialog(); }, one: (v) => { D.card = v || null; drawDialog(); },
   set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else D[k] = v; drawDialog(); },
-  do: (v, b) => act(JSON.parse(b.dataset.a)),
+  do: (v, b) => go(JSON.parse(b.dataset.a), b.dataset.sure),
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -626,6 +709,8 @@ function tapNode(k) {
   if (myTurn() && tab === mine().trip?.dest) {
     if (st.pending.kind === 'reveal' && st.maps[tab].tiles[k] && !st.maps[tab].shown[k]) return act({ type: 'reveal', node: k });
     const s = steps().find((x) => x.to === k), ok = s?.actions.filter((a) => a.ok) ?? [];
+    if (s && !ok.length && s.actions.length) return obstaclePop(k, true);
+    if (ok.length && hard(s.actions[0].a)) return obstaclePop(k, true);
     if (ok.length === 1) return act(ok[0].a);
     if (ok.length > 1) return open(`March to ${s.name}`, `<div class="pick">${ok.map((a) => `<button data-act="do" data-a='${JSON.stringify(a.a)}'><b>${cap(a.label)}</b></button>`).join('')}</div>`);
   }
