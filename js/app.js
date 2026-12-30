@@ -297,7 +297,7 @@ function shell() {
 function render() {
   document.body.dataset.view = view;
   $('#players').innerHTML = st.players.map((p) => `<button class="pl${p.id === me ? ' me' : ''}" style="--c:${PLAYER[p.color]}" data-act="player" data-v="${p.id}" data-on="${st.pending.player === p.id ? 1 : 0}"><b>${esc(p.name)}</b><span class="big">${p.fame}</span><span class="real">${p.id === me ? `${esc(p.real) || 'You'}${p.real ? '<i> (you)</i>' : ''}` : p.real ? esc(p.real) : 'Computer'}</span><span class="at">${whereShort(p)}</span></button>`).join('');
-  renderAct(); renderMap(); renderYou(); renderPrompt();
+  renderAct(); renderMap(); renderYou(); renderPrompt(); if (dlg.open) flicked(true);
   $('#views').innerHTML = [['act', mine().trip ? 'march' : 'home', mine().trip ? 'On the ice' : 'Home'], ['map', 'flag', 'Maps'], ['you', 'workshop', 'You and cards']].map(([v, i, t]) => `<button data-act="view" data-v="${v}" aria-selected="${view === v}">${icon(i, 20)}${t}</button>`).join('');
 }
 const SHORT = { north: 'North', passage: 'Passage', south: 'South' };
@@ -693,7 +693,31 @@ function confirm() {
   if (k === 'crew') return act({ type: 'place', spot: d.spot, crew: d.n });
   act({ type: 'place', spot: k, ...(k === 'supplies' ? { n: d.n } : {}), ...(d.cards ? { cards: d.cards } : {}), ...(d.card ? { card: d.card } : {}), ...(d.skill ? { skill: d.skill } : {}), ...(photos ? { photos } : {}) });
 }
+/** An enlarged card. From a market or your hand, the others there are a swipe or an arrow away. */
 function showCard(r) {
+  const list = [st.tech.market, st.sci.market, mine().hand].find((l) => l.includes(r)) ?? [r];
+  if (list.length < 2) { const [tip, foot] = cardTools(r); return open(esc(card(r).name), cardHtml(r, { tag: 'div', full: true }) + tip, foot); }
+  open(esc(card(r).name), `<div class="flick"><button class="btn" data-act="flick" data-v="-1" aria-label="Previous card">‹</button><p aria-live="polite"></p><button class="btn" data-act="flick" data-v="1" aria-label="Next card">›</button></div><div class="strip" tabindex="0" aria-label="Cards">${list.map((x) => `<div class="slide" data-r="${x}">${cardHtml(x, { tag: 'div', full: true })}<div class="tip"></div></div>`).join('')}</div>`, '<span class="tools"></span>');
+  const s = $('.strip', dlg); s.scrollLeft = list.indexOf(r) * s.clientWidth; flicked();
+  s.addEventListener('scroll', () => flicked(), { passive: true });
+}
+const slideNow = (s) => Math.max(0, Math.min(s.children.length - 1, Math.round(s.scrollLeft / s.clientWidth)));
+let flickTo = null; // where the arrows are heading, so quick taps add up
+/** Brings the name, price and buttons round the strip into line with the card in view. */
+function flicked(force) {
+  const s = $('.strip', dlg); if (!s?.clientWidth) return;
+  const i = slideNow(s), r = s.children[i].dataset.r; if (i === flickTo) flickTo = null;
+  if (!force && s.dataset.now === `${i}`) return; s.dataset.now = i;
+  const at = Math.max(st.tech.market.indexOf(r), st.sci.market.indexOf(r)), mineNow = mine().hand.includes(r), [tip, foot] = cardTools(r);
+  $('#dlgt').innerHTML = esc(card(r).name);
+  $('.flick p', dlg).innerHTML = `${i + 1} of ${s.children.length}<b>${mineNow ? 'In your hand' : at < 0 ? 'No longer here' : `Costs ${st.S.marketPrices[at]} money`}</b>`;
+  $('.flick [data-v="-1"]', dlg).disabled = !i; $('.flick [data-v="1"]', dlg).disabled = i === s.children.length - 1;
+  $('.tip', s.children[i]).innerHTML = tip; $('.tools', dlg).innerHTML = foot;
+}
+function flick(d) { const s = $('.strip', dlg); if (!s) return; flickTo = Math.max(0, Math.min(s.children.length - 1, (flickTo ?? slideNow(s)) + d)); s.scrollTo({ left: flickTo * s.clientWidth, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }
+dlg.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d && $('.strip', dlg)) { e.preventDefault(); flick(d); } });
+/** What can be done with an enlarged card: a note, and buttons. */
+function cardTools(r) {
   const c = card(r), p = mine(), inHand = p.hand.includes(r), P = st.pending;
   let foot = '';
   if (inHand && myTurn()) {
@@ -703,7 +727,7 @@ function showCard(r) {
     if (P.kind === 'turn' && canUse(p, r) && !!p.trip === (c.deck === 'sci') && !G.whyNot(st, p, sp)) foot += `<button class="btn main" data-act="playcard" data-v="${r}">${c.deck === 'tech' ? 'Play in the Workshop' : 'Play with Research'}</button>`;
   }
   const tip = inHand && c.spend === 'push' && P.kind !== 'march' ? '<p>Push can only be spent during a March.</p>' : '';
-  open(esc(c.name), cardHtml(r, { tag: 'div', full: true }) + tip, foot);
+  return [tip, foot];
 }
 function showPlayer(i) { const p = st.players[i]; open(`${esc(p.name)}: ${p.fame} fame`, `<p>${i === me ? `This is you${p.real ? `, ${esc(p.real)}` : ''}. ` : p.real ? `Played by ${esc(p.real)}. ` : ''}${whereIs(p)}. ${pl(p.hand.length, 'card')} in hand. ${pl(p.trips, 'expedition')} so far.${net && i !== me ? (seatOf(i).kind === 'bot' ? ' A computer player.' : seatOf(i).away ? ' The computer is playing for them until they come back.' : '') : ''}</p>${board(p)}${fameTable([p])}`); }
 const SRC = { goals: 'Goals', science: 'Science cards', sets: 'Science sets', readings: 'Basic readings', photos: 'Photographs', depots: 'Depots, net', promises: 'Promises, net', other: 'Other' };
@@ -828,7 +852,7 @@ const DO = {
   photo: (v) => showPhoto(mine().photos[v]), leave: () => { close(); startScreen(); }, help, shut: () => book.close(), numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
   menu, about, back: () => history.back(), choosefriends: () => choose('friends'), choosebots: () => choose('bots'), choosejoin: () => choose('join'), note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },
   report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
-  results, player: (v) => showPlayer(+v), card: showCard, close, tomap: () => { close(); followMe(); view = 'map'; render(); centre(); }, undo: takeBack,
+  results, player: (v) => showPlayer(+v), card: showCard, flick: (v) => flick(+v), close, tomap: () => { close(); followMe(); view = 'map'; render(); centre(); }, undo: takeBack,
   view: (v) => { view = v; if (mine().trip && v !== 'you') { prefs.iceMap = v === 'map'; store.set(PKEY, prefs); if (v === 'map') followMe(); } render(); if (v === 'map') centre(); scrollTo(0, 0); }, tab: (v) => { tab = v; picked = null; renderMap(); centre(); }, zoom: () => { prefs.close = !prefs.close; store.set(PKEY, prefs); renderMap(); centre(); },
   spot: chooseSpot, whynot: (v) => toast(G.whyNot(st, mine(), v)), promise: showPromise, sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
   confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
