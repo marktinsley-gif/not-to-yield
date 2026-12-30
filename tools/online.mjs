@@ -45,7 +45,7 @@ await until((x) => x.turn > 90);
 for (const p of [host, ann, bob]) await p.evaluate(() => (window.__stop = 1)); await host.waitForTimeout(700);
 const before = await st(host); await host.reload(); await game(host); const back = await st(host); check(back.turn === before.turn && back.fame === before.fame, `the host reloads and the game is as it was: ${JSON.stringify(back)}`);
 await host.waitForFunction(() => window.__test.net.table.seats.filter((x) => x.id).length === 2, null, { timeout: 90000 }); check(true, 'both friends come back by themselves');
-await ann.evaluate(() => document.querySelector('[data-act=note]').click()); await ann.fill('#note', 'Too <b>many</b> blizzards'); await ann.click('[data-act=savenote]');
+await ann.click('[data-act=menu]'); await ann.click('#dlg summary'); await ann.click('[data-act=note]'); await ann.fill('#note', 'Too <b>many</b> blizzards'); await ann.click('[data-act=savenote]');
 await ann.evaluate(() => (window.__stop = 0)); await bob.evaluate(() => (window.__stop = 0)); await drive(host);
 s = await until((x) => x.over, 400000); await host.waitForTimeout(1200); const all = [s, await st(ann), await st(bob)]; check(all.every((x) => x.over && x.fame === s.fame), `the game ends the same on every screen: ${s.fame}, ${s.turn} turns`);
 const prom = await host.evaluate(() => window.__test.st.players.map((p) => p.kept + p.broken)); check(prom[1] > 0 && prom[2] > 0, `friends’ promises reach the host: ${prom}`);
@@ -53,7 +53,7 @@ log('moves', await Promise.all([host, ann, bob].map((p) => p.evaluate(() => [win
 check(!(await Promise.all([ann, bob].map((p) => p.evaluate(() => window.__leak)))).some(Boolean), 'nobody’s hand is ever sent to another player');
 await shot(host, 'results'); await shot(ann, 'resultsphone');
 await ann.click('#dlg [data-act=feedback]'); await ann.click('.rate label:nth-child(4)'); await ann.fill('[data-q=best]', 'The penguins'); await shot(ann, 'feedback'); await ann.click('[data-act=sendfeedback]'); await ann.waitForTimeout(400);
-await host.click('#dlg [data-act=report]'); const rep = await host.inputValue('#rep'); check(/penguins/.test(rep) && /blizzards/.test(rep), 'friends’ notes and feedback reach the host’s report'); console.log(rep);
+await host.evaluate(() => document.querySelector('[data-act=menu]').click()); await host.click('#dlg summary'); await host.click('#dlg [data-act=report]'); const rep = await host.inputValue('#rep'); check(/penguins/.test(rep) && /blizzards/.test(rep), 'friends’ notes and feedback reach the host’s report'); console.log(rep);
 await ann.evaluate(() => document.querySelector('#dlg').close()); await host.evaluate(() => document.querySelector('#dlg').close());
 await host.click('[data-act=results]'); await host.click('[data-act=rematch]'); await host.waitForSelector('.seats'); await ann.waitForSelector('.seats'); await host.click('[data-act=deal]'); await game(ann); await ann.waitForFunction(() => window.__test.st?.turnNo < 5); check(true, 'they can play again');
 await host.evaluate(() => { document.querySelector('[data-act=menu]').click(); document.querySelector('[data-act=quit]').click(); }); await ann.waitForFunction(() => /closed/.test(document.body.textContent), null, { timeout: 60000 }); check((await host.locator('[data-act=reopen]').count()) === 1, 'closing the table tells friends, and the host can reopen it');

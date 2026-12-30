@@ -1,6 +1,6 @@
 # Not to Yield: An Age of Polar Exploration
 
-A playtest version of a board game about polar exploration, for one to four players, against the computer or with friends online.
+A board game about polar exploration, for one to four players, against the computer or with friends online.
 
 Plain HTML, CSS and JavaScript modules, with no build step: GitHub Pages serves this repository as it is. To run it on a computer: `python3 -m http.server 8140`, then open http://localhost:8140
 
