@@ -294,7 +294,7 @@ function marchStep(st, p, W) {
     if (p.free === 0 && t.at !== g && p.supplies > 0 && t.far <= p.best[t.dest]) { const r = p.hand.find((x) => card(x).spend === 'push' && !playable(st.S, p).has(x)); if (r) return { type: 'spend', card: r }; }
     return { type: 'stop' };
   }
-  if (P.drift) { const to = NEXT[t.dest][t.at].filter((k) => MAPS[t.dest].nodes[k].n > MAPS[t.dest].nodes[t.at].n && !(st.maps[t.dest].shown[k] && st.maps[t.dest].tiles[k] === 'blocked' && !shipIs(p, 'gjoa')))[0]; return to ? { type: 'step', to } : { type: 'stop' }; }
+  if (P.drift) { const to = NEXT[t.dest][t.at].filter((k) => MAPS[t.dest].nodes[k].n > MAPS[t.dest].nodes[t.at].n && !(st.maps[t.dest].shown[k] && st.maps[t.dest].tiles[k] === 'blocked' && !shipIs(p, 'gjoa')))[0]; const c = to && stepCost(st, p, to); return to && (c.hidden ? c.min : c.cost) <= p.supplies ? { type: 'step', to } : { type: 'stop' }; }
   const v = { ...here(st, p, W), crew: p.free + 1, first: false };
   const b = plan(st, p, v, W, pu, fo);
   let path = b.path ?? [];
