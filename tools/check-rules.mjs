@@ -15,6 +15,9 @@ for (const [k, name, , want] of TRIP) {
   const got = { money: p().money, supply: p().supplies, fame: p().fame };
   for (const x in got) if (got[x] !== (want[x] ?? 0)) { console.error(`${name}: the rules say ${x} ${want[x] ?? 0}, the game says ${got[x]}`); process.exitCode = 1; }
 }
+for (const [k, v] of Object.entries({ turnLimit: 45, sharedEnd: 0, goalsToEnd: 1, photoRule: 0, bestLevels: 2, blockedTiles: 0, manyCrew: 0, marchByNavigation: [1, 2, 3, 4, 5, 6] })) {
+  if (/undefined|NaN|\[object|\$\{/.test(rulesHtml({ ...st.S, [k]: v }))) { console.error(`Broken text in the rules with ${k} ${v}`); process.exitCode = 1; }
+}
 const html = rulesHtml(st.S), bad = html.match(/undefined|NaN|\[object/g);
 if (bad) { console.error('Broken text in the rules:', bad); process.exitCode = 1; }
 console.log(`Trip played: ${p().fame} fame, ${p().money} money. Page: ${Math.round(html.length / 1024)} KB.`);

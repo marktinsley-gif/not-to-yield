@@ -4,6 +4,7 @@
 import * as G from './game.js';
 import { CARDS } from './cards.js';
 import { icon, meeple, meeplePath, PLAYER } from './icons.js';
+import { DEFAULTS } from './settings.js';
 import { mapSvg, tileSvg } from './map.js';
 import { PHOTOS } from './photos.js';
 const { MAPS, FIELDS, TERRAIN, WEATHER, SHIP_HOLDS } = G;
@@ -23,7 +24,7 @@ const wx = (w, s = 26) => `<svg class="ic" aria-hidden="true" width="${s}" heigh
 const KIND = { money: 'money', supply: 'supplies', fame: 'fame', navigation: 'navigation', science: 'science', publicity: 'publicity', crew: 'crew' };
 /** An amount: an icon with its number, and a word unless the sentence has it. */
 const amt = (k, n, w = KIND[k]) => `<span class="rl-amt a-${k}">${icon(k, 20)}<b>${n}</b>${w ? ` ${w === 'supplies' && n === 1 ? 'supply' : w}` : ''}</span>`;
-const many = (k, n) => `<span class="rl-many a-${k}" aria-hidden="true">${icon(k, 22).repeat(n)}</span>`;
+const pile = (k, n) => `<span class="rl-many a-${k}" aria-hidden="true">${icon(k, 22).repeat(n)}</span>`;
 const men = (n, c = 'red', s = 28) => `<span class="rl-men">${meeple(c, s).repeat(n)}</span>`;
 const eg = (body, label = 'Example') => `<div class="rl-eg"><b class="rl-egh">${label}</b>${body}</div>`;
 const sum = (...parts) => `<p class="rl-sum">${parts.join('')}</p>`;
@@ -61,6 +62,7 @@ function cut(S, d, box, label, o = {}) {
   const inside = (n) => n.x > x - 60 && n.x < x + w + 60 && n.y > y - 60 && n.y < y + h + 60;
   let svg = mapSvg(scene(S, d, o), d).replace(/<svg[^>]*>/, `<svg class="rl-map" viewBox="${box.join(' ')}" role="img" aria-label="${label}">`);
   for (const k in N) if (!inside(N[k])) svg = svg.replace(new RegExp(`<g class="node" data-node="${k}".*?fill="transparent"/></g>`, 's'), '');
+  svg = svg.replace(/ data-node="[^"]*"/g, ''); // so that the game doesn't take a tap here for a move
   const top = (o.go ?? []).map(([a, b, t]) => {
     const p = N[a], q = N[b], dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
     const x1 = p.x + ux * 20, y1 = p.y + uy * 20, x2 = q.x - ux * 25, y2 = q.y - uy * 25, mx = (x1 + x2) / 2 + uy * 26, my = (y1 + y2) / 2 - ux * 26, bend = `M${x1} ${y1 - 8}Q${mx} ${my - 8} ${x2} ${y2 - 8}`;
@@ -91,14 +93,26 @@ const stage = (i, lead, body) => { const s = STAGES[i]; return `<section class="
 const action = (k, S, why, body, wide) => `<article class="rl-act${wide ? ' wide' : ''}" id="r-${k}"><h3><span class="rl-badge">${icon(ICON[k], 28)}</span>${G.SPOT_NAMES[k]}${spots(G.spotCount({ S }, k))}</h3><p class="rl-why">${why}</p>${body}</article>`;
 const ICON = { sponsors: 'money', supplies: 'supply', techMarket: 'workshop', sciMarket: 'science', workshop: 'workshop', training: 'training', recruitment: 'crew', lecture: 'publicity', oddjobs: 'oddjobs', march: 'march', research: 'science', photograph: 'publicity', depot: 'depot', camp: 'camp' };
 
+/** March lengths as a sentence: 'navigation 0 or 1 gives up to 1, navigation 2 to 4 gives 2'. */
+function lengths(R) {
+  const runs = [];
+  R.forEach((n, i) => { const l = runs.at(-1); if (l?.n === n) l.b = i; else runs.push({ n, a: i, b: i }); });
+  return cap(runs.map((x, i) => `${i && i === runs.length - 1 ? 'and ' : ''}navigation ${x.a === x.b ? x.a : `${x.a} ${x.b === x.a + 1 ? 'or' : 'to'} ${x.b}`} gives ${i ? '' : 'up to '}${x.n}`).join(', '));
+}
+/** Numbers the players changed, apart from how the game ends. The worked trip only fits the usual ones. */
+const usual = (S) => Object.keys(DEFAULTS).every((k) => ['cardCopies', 'goalsToEnd', 'sharedEnd', 'turnLimit', 'goals'].includes(k) || JSON.stringify(S[k]) === JSON.stringify(DEFAULTS[k]));
+
 export function rulesHtml(S) {
+  const both = S.photoRule === 1, need = S.goalsToEnd, all = need === 3, goalsN = need === 1 ? 'one goal has' : all ? 'all three goals have' : 'two of the goals have';
+  const ends = S.sharedEnd ? `as soon as ${goalsN} been reached</b>${need === 1 ? ', by any player' : ', each by any player'}` : `when one player has reached ${all ? 'all three goals' : word(need) + (need === 1 ? ' goal' : ' goals')}</b>`;
+  const known = usual(S), start = 1 + (1 + S.terrainExtra.clear) + (1 + S.terrainExtra.crevasses);
   const R = S.marchByNavigation, cost = (t) => 1 + (S.terrainExtra[t] ?? 0), len = (d) => MAPS[d].nodes[G.goalOf[d]].n, sci = CARDS.filter((c) => c.deck === 'sci');
   const hall = (n, p) => [n + S.photoFameByPublicity[p], n * S.photoMoneyTimes], h2 = hall(2, 3), h4 = hall(4, 3);
   const prices = S.marketPrices, two = prices[2] + prices[5];
   const TECH = ['skis', 'primus-stove', 'nimrod', 'cinematograph', 'halkett-boat', 'snow-houses', 'fram', 'motor-sledge', 'wireless', 'rope-ladder', 'pemmican', 'gjoa'];
   const after = TECH.filter((_, i) => i !== 2 && i !== 5);
   const DEST = {
-    passage: ['A maze of channels, and the shortest route. Three of its spaces are blocked by ice, and nobody knows which until they get there. There is always a way through.'.replace('Three', cap(word(S.blockedTiles))), 'Depots on any space'],
+    passage: ['A maze of channels, and the shortest route. '.concat(S.blockedTiles ? `${cap(word(S.blockedTiles))} of its spaces ${S.blockedTiles === 1 ? 'is' : 'are'} blocked by ice, and nobody knows which until they get there. There is always a way through.` : ''), 'Depots on any space'],
     north: [`Land for the first ${word(Math.max(...MAPS.north.depots.map((k) => MAPS.north.nodes[k].n)))} spaces, then drifting sea ice. Depots can’t stand on moving ice, so the last stretch is one long push.`, 'Depots on land only, up to the coast'],
     south: ['The longest route, on solid ground all the way. A chain of depots, built over several trips, can carry you to the pole.', 'Depots on any space'],
   };
@@ -106,7 +120,7 @@ export function rulesHtml(S) {
 
   return `<div class="rl">
   <header class="rl-top">${img('start.jpg', '', '60% 60%')}<div><h1>How to play</h1><p>Lead your expeditions to the ends of the Earth, and come home famous.</p></div></header>
-  <nav class="rl-nav" aria-label="Sections"><a href="#glance">At a glance</a><a href="#basics">The basics</a>${STAGES.map((s) => `<a class="${s.cls}" href="#${s.id}">${icon(s.icon, 18)}${s.name}</a>`).join('')}<a href="#end">Fame and the end</a><a href="#trip">A whole trip</a><a href="#setup">Setting up</a></nav>
+  <nav class="rl-nav" aria-label="Sections"><a href="#glance">At a glance</a><a href="#basics">The basics</a>${STAGES.map((s) => `<a class="${s.cls}" href="#${s.id}">${icon(s.icon, 18)}${s.name}</a>`).join('')}<a href="#end">Fame and the end</a>${known ? '<a href="#trip">A whole trip</a>' : ''}<a href="#setup">Setting up</a></nav>
 
   <section class="rl-in" id="glance"><h2>The game at a glance</h2>
     <p class="rl-lead">You are a famous polar explorer. Prepare at home, sail, get as far as your crew and supplies allow, then come home stronger and go again. <b>The most fame wins.</b></p>
@@ -120,7 +134,7 @@ export function rulesHtml(S) {
       <div>${icon('publicity', 34)}<b>Photographs</b><p>Take them on the ice, then show them at the Lecture hall at home.</p></div>
       <div>${icon('depot', 34)}<b>Depots</b><p>Build one, and other explorers give you fame when they use it.</p></div>
     </div>
-    <p class="rl-note">${icon('flag', 24)}<span><b>The game ends as soon as all three goals have been reached</b>, each by any player.</span></p>
+    <p class="rl-note">${icon('flag', 24)}<span><b>The game ends ${ends}.</span></p>
   </section>
 
   <section class="rl-in rl-basics" id="basics"><h2>The basics</h2>
@@ -129,7 +143,7 @@ export function rulesHtml(S) {
       <p>When all your crew are placed, you must travel.</p></div>
     <div><h3>Your crew</h3><p>Crew stay where you put them until you travel. Then you take them all back.</p><p>Most actions have a few spots. When they are full, nobody else can go there, and your own crew block you too.</p><p>Your <b>captain</b>, the larger figure, can use an action even when it is full.</p>
       ${eg(`<div class="rl-spot"><span class="rl-ring">${meeple('blue', 30)}</span><span class="rl-ring">${meeple('black', 30)}</span><span class="rl-cap">${meeple('red', 44)}</span></div><p>Both Training spots are taken. Red can still train, by sending the captain.</p>`)}</div></div>
-    <h3>Your three skills</h3><p>Each skill starts at 0 and goes up to 5. You raise them by training at home and by beating your personal best on the ice.</p>
+    <h3>Your three skills</h3><p>Each skill starts at 0 and goes up to 5. You raise them by training at home${S.bestLevels ? ' and by beating your personal best on the ice' : ''}.</p>
     <div class="rl-skills">${[['navigation', 'How many spaces each March can go', R], ['science', 'The hardest science card you can play', [0, 1, 2, 3, 4, 5]], ['publicity', 'More money from sponsors, and more fame for photographs', [0, 1, 2, 3, 4, 5].map((n) => `+${n * S.sponsorPerPublicity}`)]].map(([k, t, v]) => `<div class="k-${k}"><b>${icon(k, 24)}${cap(k)}</b><p>${t}</p><span class="rl-pips">${v.map((x, i) => `<i><small>${i}</small>${x}</i>`).join('')}</span></div>`).join('')}</div>
     <p class="rl-cap2">The small number is the level. The large one is what it gives you: spaces, card level and extra money from sponsors.</p>
     <h3>Reading a card</h3><p>Every card can be used in one of two ways: <b>play it</b> for its main effect, or <b>spend it</b> for the symbol at the bottom.</p>
@@ -150,9 +164,9 @@ export function rulesHtml(S) {
       <div class="rl-kinds">${[['fram', 'Ships', `Hold more supplies, from ${Math.min(...Object.values(SHIP_HOLDS))} to ${Math.max(...Object.values(SHIP_HOLDS))}. You have one at a time, so a new ship replaces the old one.`], ['halkett-boat', 'Travel gear', 'March further, or make bad terrain easier.'], ['primus-stove', 'Camp and food', 'Make supplies go further.'], ['cinematograph', 'Instruments and press', 'Do better at science, photographs and sponsors.']].map(([id, n, t]) => `<div>${img(`cards/${byId(id).art}`, '', byId(id).focus)}<p><b>${n}</b>${t}</p></div>`).join('')}</div>${eg(`<p>The <b>Halkett boat</b> says that open water costs no extra supplies. From now on, open water costs you 1 instead of ${cost('water')}.</p>`)}`, true)}
     ${action('training', S, 'Raise a skill.', `<p>Pay ${amt('money', S.trainingCost)} and move any one skill up by 1.</p>${eg(sum(amt('money', S.trainingCost, ''), op('+'), amt('navigation', 1, 'navigation'), to, amt('navigation', 2, 'navigation')) + `<p>Now each March can go ${R[2]} spaces instead of ${R[1]}.</p>`)}`)}
     ${action('recruitment', S, 'Take on another crew member for good.', `<p>Pay ${amt('money', S.recruitCost)} and take 1 new crew member. You can place them from your next turn. You can have up to ${S.maxCrew}, with the captain.</p>${eg(`<p class="rl-sum">${men(4)}${to}${men(5)}</p><p>Five crew give you five actions before you have to travel.</p>`)}`)}
-    ${action('lecture', S, 'Turn your photographs into fame and money.', `<p>Show as many of your photographs as you like. Each one earns both:</p><ul><li>${icon('fame', 20)} its number in fame, plus up to ${Math.max(...S.photoFameByPublicity)} more for publicity</li><li>${icon('money', 20)} ${S.photoMoneyTimes} money for each point of its number</li></ul>
+    ${action('lecture', S, 'Turn your photographs into fame and money.', `<p>Show as many of your photographs as you like. Each one earns ${both ? 'both' : 'one of these, whichever you choose'}:</p><ul><li>${icon('fame', 20)} its number in fame, plus up to ${Math.max(...S.photoFameByPublicity)} more for publicity</li><li>${icon('money', 20)} ${S.photoMoneyTimes} money for each point of its number</li></ul>
       <p class="rl-scale"><b>Extra fame for each photograph</b>${S.photoFameByPublicity.map((n, i) => `<span><small>Publicity ${i}</small>+${n}</span>`).join('')}</p>
-      ${eg(`<div class="rl-shots"><figure>${img('photos/passage-bes.jpg', '')}<figcaption>${icon('publicity', 18)}2</figcaption></figure><figure>${img('photos/north-a10.jpg', '', '50% 20%')}<figcaption>${icon('publicity', 18)}4</figcaption></figure></div><p>With publicity 3, each photograph earns ${S.photoFameByPublicity[3]} extra fame. They earn ${amt('fame', h2[0], '')} + ${amt('fame', h4[0], '')} = ${amt('fame', h2[0] + h4[0])} and ${amt('money', h2[1], '')} + ${amt('money', h4[1], '')} = ${amt('money', h2[1] + h4[1])}.</p>`)}`, true)}
+      ${eg(`<div class="rl-shots"><figure>${img('photos/passage-bes.jpg', '')}<figcaption>${icon('publicity', 18)}2</figcaption></figure><figure>${img('photos/north-a10.jpg', '', '50% 20%')}<figcaption>${icon('publicity', 18)}4</figcaption></figure></div><p>With publicity 3, each photograph earns ${S.photoFameByPublicity[3]} extra fame. They earn ${amt('fame', h2[0], '')} + ${amt('fame', h4[0], '')} = ${amt('fame', h2[0] + h4[0])} ${both ? 'and' : 'or'} ${amt('money', h2[1], '')} + ${amt('money', h4[1], '')} = ${amt('money', h2[1] + h4[1])}.</p>`)}`, true)}
     ${action('oddjobs', S, 'A little money when there is nothing better to do.', `<p>Take ${amt('money', S.oddJobs)} for each crew member. You can send <b>any number of crew in one turn</b>.</p>${eg(`<p class="rl-sum">${men(2)}${to}${amt('money', 2 * S.oddJobs)}</p><p>Two crew in a single turn.</p>`)}`, true)}
   </div>`)}
 
@@ -169,13 +183,13 @@ export function rulesHtml(S) {
     <ul><li>${`<svg width="34" height="34" viewBox="-22 -22 44 44"><circle r="19" fill="#dfe7ea" stroke="#17262b" stroke-width="2.500"/><text y="6" text-anchor="middle" font-size="18">9</text></svg>`}<span><b>Unexplored.</b> A face-down terrain tile. The number is the distance.</span></li><li><svg width="34" height="34" viewBox="-22 -22 44 44">${tileSvg('crevasses')}</svg><span><b>Explored.</b> The tile stays face up for everybody, for the rest of the game.</span></li><li><i class="rl-dot sci">${icon('science', 20)}</i><span><b>Research site.</b> Play science cards here.</span></li><li><i class="rl-dot pho">3</i><span><b>Photograph.</b> One token, worth its number.</span></li><li><i class="rl-dot dep">${icon('depot', 20)}</i><span><b>Depot,</b> in its owner’s colour.</span></li></ul></div>
     <div class="rl-acts">
     ${action('march', S, 'Move along the route, one space at a time.', `
-      ${steps(`<b>Count your spaces.</b> Navigation 0 or 1 gives up to ${R[0]}, navigation 2 to 4 gives ${R[2]}, and navigation 5 gives ${R[5]}. You can go in any direction and stop early.`, '<b>Choose a space next to you.</b> If its tile is face down, turn it over.', '<b>Pay its supplies and move in.</b> If you can’t pay, or don’t want to, stay where you are and your March ends.')}
-      <h4>What each space costs</h4><div class="rl-ter">${['clear', 'blizzard', 'crevasses', 'water', 'blocked'].map((t) => `<div><svg width="54" height="54" viewBox="-22 -22 44 44">${tileSvg(t)}</svg><b>${TERRAIN[t]}</b>${t === 'blocked' ? '<p>No way in, unless your ship allows it. Your March ends.</p>' : `${many('supply', cost(t))}<p>${pl(cost(t), 'supply', 'supplies')}</p>`}</div>`).join('')}</div>
+      ${steps(`<b>Count your spaces.</b> ${lengths(R)}. You can go in any direction and stop early.`, '<b>Choose a space next to you.</b> If its tile is face down, turn it over.', '<b>Pay its supplies and move in.</b> If you can’t pay, or don’t want to, stay where you are and your March ends.')}
+      <h4>What each space costs</h4><div class="rl-ter">${['clear', 'blizzard', 'crevasses', 'water', 'blocked'].map((t) => `<div><svg width="54" height="54" viewBox="-22 -22 44 44">${tileSvg(t)}</svg><b>${TERRAIN[t]}</b>${t === 'blocked' ? '<p>No way in, unless your ship allows it. Your March ends.</p>' : `${pile('supply', cost(t))}<p>${pl(cost(t), 'supply', 'supplies')}</p>`}</div>`).join('')}</div>
       <p>Reaching a goal scores at once: see <a href="#end">Fame and the end</a>.</p>
       ${eg(`<div class="rl-frames">${[
-        [{ at: { 0: 'one' } }, `You are at One Ton Depot with ${amt('supply', 5)}. Your navigation is 2, so this March can go ${R[2]} spaces.`],
-        [{ at: { 0: 's5' }, shown: { s5: 'clear' }, go: [['one', 's5', cost('clear')]] }, `You turn over the first tile: clear. You pay ${cost('clear')} and move in, with ${5 - cost('clear')} left.`],
-        [{ at: { 0: 's6' }, shown: { s5: 'clear', s6: 'crevasses' }, go: [['s5', 's6', cost('crevasses')]] }, `The next is crevasses. You could stop here, but you pay ${cost('crevasses')} and go on, with ${5 - cost('clear') - cost('crevasses')} left.`],
+        [{ at: { 0: 'one' } }, `You are at One Ton Depot with ${amt('supply', start)}. Your navigation is 2, so this March can go ${R[2]} spaces.`],
+        [{ at: { 0: 's5' }, shown: { s5: 'clear' }, go: [['one', 's5', cost('clear')]] }, `You turn over the first tile: clear. You pay ${cost('clear')} and move in, with ${start - cost('clear')} left.`],
+        [{ at: { 0: 's6' }, shown: { s5: 'clear', s6: 'crevasses' }, go: [['s5', 's6', cost('crevasses')]] }, `The next is crevasses. You could stop here, but you pay ${cost('crevasses')} and go on, with ${start - cost('clear') - cost('crevasses')} left.`],
       ].map(([o, t], i) => `<figure>${cut(S, 'south', [lens[0], lens[1], lens[2], lens[3]], `March, picture ${i + 1}`, o)}<figcaption>${t}</figcaption></figure>`).join('')}</div>`, 'Example: one March')}
       ${S.manyCrew ? `<h4>March again in the same turn</h4><p>When a March ends, you can send another crew member to march straight away, as many times as you like, <b>as long as you have turned over no terrain this turn</b>. Known ground is quick to cross. Each crew member is a separate March: a card that helps your <i>first</i> March of a trip works once, and one that helps <i>every</i> March works each time.</p>
       ${eg(`<div class="rl-frames one"><figure>${cut(S, 'south', [350, 420, 380, 148], 'Three Marches over tiles that are already face up', { at: { 0: 's7' }, shown: { s5: 'clear', s6: 'blizzard', s7: 'clear' }, go: [['one', 's5', cost('clear')], ['s5', 's6', cost('blizzard')], ['s6', 's7', cost('clear')]] })}<figcaption>These tiles were turned over on an earlier trip. With navigation 0 you send ${men(3, 'red', 22)} in one turn, one space each, and pay ${2 * cost('clear') + cost('blizzard')} supplies. The next tile is face down. If you turn that one over, you can’t send a fourth.</figcaption></figure></div>`, 'Example: three Marches in one turn')}` : ''}`, true)}
@@ -193,21 +207,21 @@ export function rulesHtml(S) {
   </div>`)}
 
   ${stage(3, 'Come home whenever you like. This is your whole turn, and there is no need to march back.', `
-    ${steps('<b>Take back all your crew.</b> You keep your supplies, cards and photographs.', '<b>Check your personal best.</b> If you went further at this destination than you ever have before, <b>raise any one skill by 1</b>.')}
+    ${steps('<b>Take back all your crew.</b> You keep your supplies, cards and photographs.', `<b>Check your personal best.</b> If you went further at this destination than you ever have before, ${S.bestLevels === 1 ? '<b>raise any one skill by 1</b>' : S.bestLevels ? `<b>raise your skills by ${S.bestLevels} levels in all</b>` : 'that is your new best'}.`)}
     <p>So a trip that falls short of the goal still makes you stronger. You have a separate best for each destination, and it is the highest-numbered space you have reached there. Landing alone doesn’t count.</p>
-    ${eg(`<div class="rl-best">${Array.from({ length: len('south') }, (_, i) => `<i class="${i + 1 <= 5 ? 'old' : i + 1 <= 9 ? 'new' : ''}${i + 1 === len('south') ? ' goal' : ''}">${i + 1 === len('south') ? icon('flag', 18) : i + 1}</i>`).join('')}</div><p>Your best on the South Pole map was space 5. This time you reached space 9, so you raise a skill: ${amt('navigation', 1, 'navigation')}${to}${amt('navigation', 2, 'navigation')}. Next time, you must get past 9.</p>`)}
+    ${eg(`<div class="rl-best">${Array.from({ length: len('south') }, (_, i) => `<i class="${i + 1 <= 5 ? 'old' : i + 1 <= 9 ? 'new' : ''}${i + 1 === len('south') ? ' goal' : ''}">${i + 1 === len('south') ? icon('flag', 18) : i + 1}</i>`).join('')}</div><p>Your best on the South Pole map was space 5. This time you reached space 9, so ${S.bestLevels === 1 ? `you raise a skill: ${amt('navigation', 1, 'navigation')}${to}${amt('navigation', 2, 'navigation')}` : 'that is your new best'}. Next time, you must get past 9.</p>`)}
     <p><b>Now you are at home again.</b> On your next turn you can place crew at home. A good first stop is the <a href="#r-lecture">Lecture hall</a>, if you have photographs.</p>`)}
 
   <section class="rl-in" id="end"><h2>Fame and the end</h2>
     <h3>Reaching a goal</h3><p>You score as soon as you march onto the goal. You can score each goal once, and the harder ones are worth more.</p>
     <div class="rl-goals"><table><thead><tr><th></th><th>1st there</th><th>2nd</th><th>3rd</th><th>4th</th></tr></thead><tbody>${['passage', 'north', 'south'].map((d) => `<tr><th><span class="fld">${icon(d === 'passage' ? 'pass' : d, 20)}</span> ${MAPS[d].name}</th>${S.goals[d].map((n) => `<td><b style="--h:${n}">${n}</b></td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <h3>When the game ends</h3><div class="rl-fin">${img('cards/south-magnetic-pole.jpg', '', '50% 30%')}<div><p><b>The game ends at once when all three goals have been reached</b>, each by at least one player. It can be a different player each time.</p><p>Nobody takes another turn, even in the middle of an expedition. Photographs you haven’t shown are worth nothing.</p><p><b>The most fame wins.</b> If players tie, they share the win.</p></div></div>
-    ${eg('<p>Blue reached the Northwest Passage long ago, and Red has just reached the North Pole. White is one March from the South Pole. If you have photographs, show them now: when White arrives, the game is over.</p>')}
+    <h3>When the game ends</h3><div class="rl-fin">${img('cards/south-magnetic-pole.jpg', '', '50% 30%')}<div><p><b>The game ends ${ends}. ${S.sharedEnd && need > 1 ? 'It can be a different player each time.' : ''}</p>${S.sharedEnd ? '<p>Nobody takes another turn, even in the middle of an expedition.</p>' : '<p>Players on the ice then finish their expeditions. Players at home stop.</p>'}${S.turnLimit ? `<p>This is also a shorter game. If everyone has had <b>${S.turnLimit} turns</b> first, players on the ice finish their expeditions and then it ends.</p>` : ''}<p>Photographs you haven’t shown are worth nothing.</p><p><b>The most fame wins.</b> If players tie, they share the win.</p></div></div>
+    ${S.sharedEnd && all ? eg('<p>Blue reached the Northwest Passage long ago, and Red has just reached the North Pole. White is one March from the South Pole. If you have photographs, show them now: when White arrives, the game is over.</p>') : ''}
   </section>
 
-  <section class="rl-in rl-trip" id="trip"><h2>A whole trip, turn by turn</h2><p>This is one player’s first expedition. The other players take their turns in between.</p>
+  ${known ? `<section class="rl-in rl-trip" id="trip"><h2>A whole trip, turn by turn</h2><p>This is one player’s first expedition. The other players take their turns in between.</p>
     ${trip(S)}
-  </section>
+  </section>` : ''}
 
   <section class="rl-in" id="setup"><h2>Setting up</h2>
     <div class="rl-two"><div><h3>The board</h3>${steps('Shuffle the terrain tiles for each map and put one <b>face down</b> on every space between the landings and the goal. In the Northwest Passage, blocked tiles go only on the marked spaces.', 'Put a photo token on each photograph space.', `Shuffle the technology deck and the science deck. Deal ${prices.length} cards from each into its market.`, 'Shuffle the forecast cards and deal 4 in a row.', 'Pick the first player at random.')}</div>

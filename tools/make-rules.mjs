@@ -1,8 +1,8 @@
-// Writes the rules as a page of their own, rules.html, from js/rules.js. Run it again after changing the rules or the numbers.
+// Writes the rules as a page of their own, to share or print: node tools/make-rules.mjs page.html (beside css/ and img/).
 import { writeFileSync } from 'node:fs';
 import { rulesHtml } from '../js/rules.js';
 import { freshSettings, GAME_NAME, GAME_SUBTITLE } from '../js/settings.js';
-const out = process.argv[2] ?? new URL('../rules.html', import.meta.url).pathname;
+const out = process.argv[2] ?? 'rules.html';
 writeFileSync(out, `<!DOCTYPE html>
 <html lang="en">
 <head>

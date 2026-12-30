@@ -9,6 +9,10 @@
 .rl-in{max-width:1120px;margin:0 auto;padding:36px clamp(16px,4vw,40px) 44px}
 .rl-in>p,.rl-in>ol.rl-steps{max-width:74ch}
 .rl-lead{font-size:20px}
+/* over the game: the whole screen, with Close always in reach */
+#book{width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;border-radius:0;overflow:hidden auto;overscroll-behavior:contain}
+.rl-close{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));z-index:8;box-shadow:0 2px 12px #0a343c80}
+#book .rl-in:last-child{padding-bottom:84px}
 /* top */
 .rl-top{position:relative;min-height:400px;display:flex;align-items:flex-end;color:#fff;background:var(--deep)}
 .rl-top>img{position:absolute;right:0;top:0;width:min(66%,900px);height:100%;object-fit:cover;-webkit-mask:linear-gradient(90deg,#0000,#000 45%);mask:linear-gradient(90deg,#0000,#000 45%)}

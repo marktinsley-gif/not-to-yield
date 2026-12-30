@@ -12,6 +12,7 @@ import { PHOTOS } from './photos.js';
 import { EXPLORER_INFO } from './explorers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
+import { rulesHtml } from './rules.js';
 
 const { MAPS, DESTS, SKILLS, FIELDS, card, placeName } = G;
 const KEY = 'not-to-yield-game', NKEY = 'not-to-yield-numbers', PKEY = 'not-to-yield-prefs', HKEY = 'not-to-yield-hosted';
@@ -435,7 +436,7 @@ function marchNews() {
 /** Things a player must do now open by themselves, once each; closing one leaves the same choice in the bar. */
 let asked = null;
 function askNow() {
-  if (!st || st.over || dlg.open || document.body.dataset.screen !== 'game' || X.touring() || !myTurn()) return;
+  if (!st || st.over || dlg.open || book.open || document.body.dataset.screen !== 'game' || X.touring() || !myTurn()) return;
   const P = st.pending, p = mine(), what = P.kind === 'turn' ? (p.free ? null : p.trip ? 'home' : 'sail') : P.kind === 'reveal' ? 'reveal' : P.kind === 'march' && !P.facing && !P.moved && !P.again ? 'march' : null, key = `${st.id ?? net?.gid}/${st.turnNo}/${what}`;
   if (!what || asked === key) return;
   asked = key;
@@ -720,21 +721,24 @@ function saveNumbers() {
   }
   numbers = next; store.set(NKEY, numbers); close(); if (!st) startScreen();
 }
+const book = $('#book'); // the rules, on a page of their own over the game
 function help() {
-  const S = st?.S ?? settings(), row = (a, b) => `<tr><th>${a}</th><td>${b}</td></tr>`, n = (k) => pl(S.spots[k] ?? S.iceSpots[k], 'spot');
-  open('How to play', `<div class="rules"><p>You are a polar explorer. Prepare at home, sail, get as far as your crew and supplies allow, then come home stronger. <b>The most fame wins.</b></p>
-  <h3>Your turn</h3><p>Do one thing: place a crew member on an action and carry it out, or set sail, or come home. Then the next player goes. Everyone sails and returns when they like.</p>
-  <h3>Crew and blocking</h3><p>Your crew stay on their spots until you sail or come home, and nobody else can use a spot that’s taken. Your captain, the larger figure, can use an action that’s full. The app sends the captain only when a spot is full or nobody else is left.</p>
-  <h3>Actions at home</h3><table class="ref">${row('Sponsors', `Gain ${S.sponsorBase} money, plus ${S.sponsorPerPublicity} for each publicity level. ${n('sponsors')}.`)}${row('Supplies', `Buy as many as your ship holds, for ${S.supplyPrice} money each. ${n('supplies')}.`)}${row('Markets', `Buy up to ${S.buyLimit} cards for ${S.marketPrices[0]} to ${S.marketPrices.at(-1)} money by their place in the row. All levels are shuffled together. ${n('techMarket')} at each.`)}${row('Workshop', `Play a technology card, if you have the skill it needs. ${n('workshop')}.`)}${row('Training', `Pay ${S.trainingCost} money to raise a skill by 1. ${n('training')}.`)}${row('Recruitment', `Pay ${S.recruitCost} money for another crew member. ${n('recruitment')}.`)}${row('Lecture hall', `${S.photoRule === 1 ? `Show photographs you have taken. Each earns its number in fame, plus up to ${Math.max(...S.photoFameByPublicity)} for publicity, and ${S.photoMoneyTimes} money for every point of its number.` : 'Turn photographs into fame or money.'} ${n('lecture')}.`)}${row('Odd jobs', `Gain ${S.oddJobs} money. Never full.`)}</table>
-  <h3>Setting sail</h3><p>Choose a landing. The forecast shows the weather for the next four sailings, whoever makes them. Each time anyone sails, the cheapest card in each market leaves and the rest slide down.</p>
-  <h3>Actions on the ice</h3><table class="ref">${row('March', `Move up to ${S.marchByNavigation[0]} to ${S.marchByNavigation[5]} spaces, depending on your navigation. Never full.`)}${row('Research', `Play a science card at a research site it allows, or take a reading for ${S.readingFame} fame. ${n('research')}.`)}${row('Photograph', `Take the photo token where you are. ${n('photograph')}.`)}${row('Build a depot', `Later, you enter this space for no supplies. ${n('depot')}.`)}${row('Make camp', `Gain ${pl(S.campSupplies, 'supply', 'supplies')}. Never full.`)}</table>
-  <h3>Marching</h3>${S.manyCrew ? '<p>After a March, you can send another crew member straight away, as long as you’ve turned over no new terrain this turn. You can also send several crew at once to Odd jobs or Make camp.</p>' : ''}<p>Each space costs 1 supply, plus extra for bad terrain: blizzard ${S.terrainExtra.blizzard}, crevasses ${S.terrainExtra.crevasses}, open water ${S.terrainExtra.water}. Terrain is hidden until somebody marches there. If it turns out bad, you can pay, or stay put and end your March. Some spaces in the Northwest Passage are blocked by ice.</p><p>You can use somebody else’s depot for no supplies, but it gives them ${S.depotFame} of your fame.</p>
-  <h3>Cards</h3><p>Play a card for its effect, or spend it at any time on your turn for the symbol at the bottom: a supply, money, or one more space on a March. You can hold ${S.handLimit}. One science card of each of the four kinds makes a set worth ${S.setFame} fame.</p>
-  <h3>Reading a science card</h3><p>The frame’s colour and the top icon show its kind. The dark tab shows where you can play it.</p><table class="ref">${FIELDS.map((f) => row(`<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 20)}</span>`, f)).join('')}${[[['any'], 'Any research site'], [['north'], 'Any North Pole site'], [['pass'], 'Any Northwest Passage site'], [['south'], 'Any South Pole site'], [['pin', 'south'], 'One place only, named on the card']].map(([k, t]) => row(`<span class="fld">${k.map((x) => icon(x, 20)).join(' ')}</span>`, t)).join('')}</table>
-  <h3>Coming home</h3><p>If you went further than your own best at that destination, one skill of your choice goes up. Landing alone doesn’t count.</p>
-  <h3>Fame for reaching a goal</h3><table class="ref">${['passage', 'north', 'south'].map((d) => row(MAPS[d].name, `${S.goals[d].slice(0, 4).join(', ')} for the first to the fourth player there`)).join('')}</table>
-  <h3>The end</h3><p>${S.sharedEnd ? `The game ends at once when ${S.goalsToEnd === 3 ? 'all three goals have' : S.goalsToEnd === 1 ? 'one goal has' : `${S.goalsToEnd} of the goals have`} been reached, by anyone. Nobody takes another turn, even on the ice.${S.turnLimit ? ` If everyone has had ${S.turnLimit} turns first, players on the ice finish their expeditions and then it ends.` : ''}` : `${S.turnLimit ? `When everyone has had ${S.turnLimit} turns, or one` : 'When one'} player has reached ${S.goalsToEnd === 3 ? 'all three goals' : pl(S.goalsToEnd, 'goal')}, players on the ice finish their expeditions. Players at home stop.`} Photographs you haven’t used are worth nothing.</p></div>`);
+  close();
+  book.innerHTML = `<button class="btn main rl-close" data-act="shut">Close</button>${rulesHtml(st?.S ?? settings())}`;
+  if (!book.open) book.showModal();
+  book.scrollTop = 0;
+  const links = [...book.querySelectorAll('.rl-nav a')], parts = links.map((a) => $(a.hash, book)), bar = $('.rl-nav', book);
+  let was = null;
+  book.onscroll = () => { // the bar shows which part you are reading
+    const now = links[Math.max(0, parts.findLastIndex((x) => x.getBoundingClientRect().top < 140))];
+    if (now === was) return;
+    was?.removeAttribute('aria-current'); was = now; was.setAttribute('aria-current', 'true');
+    bar.scrollTo({ left: was.offsetLeft - bar.clientWidth / 2 + was.offsetWidth / 2 });
+  };
+  book.onscroll();
 }
+book.addEventListener('click', (e) => { const a = e.target.closest('a[href^="#"]'); if (a) { e.preventDefault(); $(a.hash, book).scrollIntoView(); } }); // the address stays as it was
+book.addEventListener('close', () => { book.replaceChildren(); askNow(); });
 const TOUR = [
   { view: 'act', sel: '.act .head', title: 'You are at home', text: 'Get ready for an expedition here. These show your money, your supplies and how many crew you have left to place.' },
   { view: 'act', sel: '.act .pair', title: 'Place one crew member', text: 'That is a whole turn. Then the next player goes. Your crew block their spots until you sail.' },
@@ -755,7 +759,7 @@ const DO = {
   early: () => { close(); st = G.finishEarly(st); net.table.n++; undo = []; after(); }, tour, past, install: () => X.install(open), feedback, sendfeedback: sendFeedback,
   oldreport: (v) => showReport(X.pastGames()[v].report), shareresult: async (v, b) => { if (await X.shareText(X.shareResult(st)) === 'copied') said(b, 'Copied'); },
   new: () => newGame(), again: () => { close(); newGame(); }, continue: () => resume(store.get(KEY)),
-  photo: (v) => showPhoto(mine().photos[v]), leave: () => { close(); startScreen(); }, help, numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
+  photo: (v) => showPhoto(mine().photos[v]), leave: () => { close(); startScreen(); }, help, shut: () => book.close(), numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
   menu, note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },
   report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
   results, player: (v) => showPlayer(+v), card: showCard, close, tomap: () => { close(); followMe(); view = 'map'; render(); centre(); }, undo: takeBack,
