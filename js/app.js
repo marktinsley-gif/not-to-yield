@@ -14,6 +14,7 @@ import { EXPLORER_INFO } from './explorers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
 import { rulesHtml } from './rules.js';
+import { promise, SIZES, progress } from './promises.js';
 
 const { MAPS, DESTS, SKILLS, FIELDS, card, placeName } = G;
 const KEY = 'not-to-yield-game', NKEY = 'not-to-yield-numbers', PKEY = 'not-to-yield-prefs', HKEY = 'not-to-yield-hosted';
@@ -327,17 +328,31 @@ function renderAct() {
   const crew = `<span class="purse"><b title="Money" aria-label="${p.money} money">${icon('money')}${p.money}</b><b title="Supplies" aria-label="${p.supplies} of ${G.shipCap(st, p)} supplies">${icon('supply')}${p.supplies}/${G.shipCap(st, p)}</b><b title="Crew left to place" aria-label="${p.free} of ${p.crew} crew left">${meeple(p.color, 22)}${p.free}/${p.crew}</b></span>`;
   if (ice) {
     el.innerHTML = `<div class="head"><h2>On the ice</h2>${crew}</div>${spot('march')}<div class="pair">${['research', 'photograph', 'depot', 'camp'].map(spot).join('')}</div>
-    <button class="sail${turn && !p.free ? ' now' : ''}" data-act="home" ${turn ? '' : 'disabled'}>${icon('home', 34)}<span>Come home<small>${G.levelsDue(st, p) ? 'You have beaten your best, so a skill goes up.' : `You haven’t beaten your best of ${p.best[p.trip.dest] === 1 ? 'nothing yet' : `space ${p.best[p.trip.dest]}`} here.`}</small></span></button>${legend()}`;
+    <button class="sail${turn && !p.free ? ' now' : ''}" data-act="home" ${turn ? '' : 'disabled'}>${icon('home', 34)}<span>Come home<small>${G.levelsDue(st, p) ? 'You have beaten your best, so a skill goes up.' : `You haven’t beaten your best of ${p.best[p.trip.dest] === 1 ? 'nothing yet' : `space ${p.best[p.trip.dest]}`} here.`}</small></span></button>${promiseNow(p)}${legend()}`;
   } else {
     el.innerHTML = `<div class="head"><h2>Home</h2>${crew}</div><div class="pair">${spot('sponsors')}${spot('supplies')}</div>
     <div class="mk">${spot('techMarket')}<div class="cards5${st.S.marketPrices.length === 10 ? " two" : ""}">${st.tech.market.map(mini).join('')}</div></div><div class="mk">${spot('sciMarket')}<div class="cards5${st.S.marketPrices.length === 10 ? " two" : ""}">${st.sci.market.map(mini).join('')}</div></div>
     <div class="pair">${['workshop', 'training', 'recruitment', 'lecture'].map(spot).join('')}</div>${spot('oddjobs')}
     <button class="sail${turn && !p.free ? ' now' : ''}" data-act="sail" ${turn ? '' : 'disabled'}>${icon('ship', 34)}<span>Set sail<small>Call back your crew and choose a landing.</small></span></button>`;
   }
-  el.innerHTML += forecast();
+  el.innerHTML += (ice ? '' : promises()) + forecast();
 }
 const WX = { fair: 'Fair +1', calm: 'Calm', storm: 'Storm −1', ice: 'Heavy ice' };
 const forecast = () => `<div class="mk"><h3>Forecast for the next four sailings</h3><table class="fc"><thead><tr><td></td>${['Next', '2nd', '3rd', '4th'].map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${['north', 'passage', 'south'].map((d) => `<tr><th>${MAPS[d].name}</th>${st.forecast.map((f) => `<td class="${f[d] === 'ice' ? 'w-ice' : f[d]}">${WX[f[d]]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+// ---------- promises to your backers (only when the setting is on) ----------
+const payText = (q) => { const x = G.promisePay(st, q); return `<span class="pay"><b>${icon('fame', 17)}${x.fame}</b><b>${icon('money', 17)}${x.money}</b><i>or lose ${x.lost} fame</i></span>`; };
+const mapTag = (q) => (q.map ? `<span class="fld">${icon(q.map === 'passage' ? 'pass' : q.map, 18)}</span>${MAPS[q.map].name}` : 'Any map');
+const promiseCard = (id, o = {}) => { const q = promise[id]; return `<button class="prom s${q.size}" data-act="${o.set ? 'set' : 'promise'}" ${o.set ? `data-k="promise" aria-pressed="${!!o.on}"` : ''} data-v="${id}" ${o.no ? 'disabled' : ''}><img src="img/cards/${q.art}.jpg" alt=""><span><b>${esc(q.who)}</b><span>${q.text}</span>${o.note ? `<em>${o.note}</em>` : ''}<small>${mapTag(q)}, ${SIZES[q.size].toLowerCase()}</small>${payText(q)}</span></button>`; };
+const promises = () => (st.promises ? `<div class="mk"><h3>Promises to your backers</h3><p class="hint">You can take one of these when you set sail. Tap one for its history.</p><div class="proms">${st.promises.row.map((id) => promiseCard(id)).join('')}</div></div>` : '');
+const recordNote = (q, d) => (q.record && d ? `The record there is ${st.record[d] < 2 ? 'nothing yet' : `space ${st.record[d]}`}.` : '');
+/** The promise this player is sailing with, and how it stands. */
+function promiseNow(p) {
+  const q = promise[p.trip?.promise];
+  if (!q) return '';
+  const ok = G.promiseKept(p);
+  return `<button class="prom now${ok ? ' done' : ''}" data-act="promise" data-v="${q.id}"><img src="img/cards/${q.art}.jpg" alt=""><span><small>${p.id === me ? 'Your promise' : 'Promise'} to ${esc(q.who.replace(/^The /, 'the '))}</small><b>${q.text}</b><em>${ok ? `Done${q.left ? ', if you come home with these supplies' : ''}. It pays when ${p.id === me ? 'you come' : 'they come'} home.` : cap(progress(q, p.trip, p.supplies)) + '.'}</em>${payText(q)}</span></button>`;
+}
+function showPromise(id) { const q = promise[id], x = G.promisePay(st, q); open(esc(q.who), `<div class="hazard"><img src="img/cards/${q.art}.jpg" alt=""></div><p><b>${q.text}</b></p><p>${q.map ? `For voyages to the ${MAPS[q.map].name}.` : 'For a voyage to any map.'} ${SIZES[q.size]}: keep it for ${x.fame} fame and ${x.money} money when you come home, or lose ${x.lost} fame.</p>${q.record ? `<p>The furthest anyone has gone so far: ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${st.record[d] < 2 ? 'nowhere yet' : `space ${st.record[d]}`}`).join(', ')}.</p>` : ''}<p class="hist">${q.job ? `${cap(q.job)}. ` : ''}${q.history}</p>`); }
 const legend = () => `<div class="mk"><h3>Cost to enter a space</h3><div class="row" style="gap:6px 14px;font-size:15px">${Object.keys(TILE).map((t) => `<span class="row" style="gap:6px"><svg width="28" height="28" viewBox="-22 -22 44 44">${tileSvg(t)}</svg>${G.TERRAIN[t]}${t === 'blocked' ? '' : `: ${1 + G.extraFor(st, mine(), t)}`}</span>`).join('')}</div></div>`;
 
 /** Two unnamed spaces can have the same number, so say where each is on the map. */
@@ -407,6 +422,7 @@ function marchPop(before) {
     if (tile) fact(tileIcon(tile, 30), `${tile === 'clear' ? (fresh ? 'You uncover clear going' : 'The going is clear') : `${fresh ? 'You uncover' : 'You get past'} ${{ blizzard: fresh ? 'a blizzard' : 'the blizzard', crevasses: fresh ? 'crevasses' : 'the crevasses', water: fresh ? 'open water' : 'the open water' }[tile] ?? 'the ice'}`}${saver ? `, and your ${esc(card(saver).name)} card saves you the extra supplies` : ''}.`);
     fact(icon('supply', 30), `${paid > 0 ? `You pay ${pl(paid, 'supply', 'supplies')}` : m.depots[t.at] === me ? 'Your depot means you pay nothing' : lost > 0 ? `You use a depot, pay no supplies and give its owner ${lost} fame` : 'You pay no supplies'}. You have ${p.supplies} left.`);
     if (n.n > p.best[d] && !(was.trip.far > p.best[d])) fact(icon('training', 30), 'This is your furthest yet here, so a skill goes up when you come home.');
+    if (t.promise && !G.promiseKept(was) && G.promiseKept(p)) fact(icon('fame', 30), `<b>You have done what you promised ${esc(promise[t.promise].who.replace(/^The /, 'the '))}.</b> It pays when you come home${promise[t.promise].left ? ' with those supplies' : ''}.`);
     if (m.photos[t.at]) fact(icon('publicity', 30), `There is a photograph to take here, worth ${m.photos[t.at]}.`);
     if (n.site) fact(icon('science', 30), 'This is a research site.');
   } else if (before) {
@@ -507,7 +523,7 @@ function board(p) {
   ${p.photos.some(picOf) ? `<div class="thumbs">${p.photos.map(thumb).join('')}</div>` : ''}
   <p><b>Furthest:</b> ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${p.goals[d] ? 'reached' : p.best[d] === 1 ? 'not yet' : `${p.best[d]} of ${MAPS[d].nodes[G.goalOf[d]].n}`}`).join(', ')}</p>
   <div class="row"><b>In play:</b><button class="tag" ${ship ? `data-act="card" data-v="${p.ship}"` : 'disabled'}>${icon('ship', 17)} ${ship ? esc(ship.name) : 'First ship'}</button>${p.tech.map((r) => `<button class="tag" data-act="card" data-v="${r}">${esc(card(r).name)}</button>`).join('')}</div>
-  <p><b>Science played:</b> ${FIELDS.map((f) => `<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 17)}</span> ${f.split(' ')[0]} ${p.science.filter((r) => card(r).group === f).length}`).join(', ')}</p>`;
+  ${promiseNow(p)}${st.promises ? `<p><b>Promises:</b> ${p.kept} kept, ${p.broken} broken</p>` : ''}<p><b>Science played:</b> ${FIELDS.map((f) => `<span class="fld" style="--f:${FIELD[f].colour}">${icon(FIELD[f].fieldIcon, 17)}</span> ${f.split(' ')[0]} ${p.science.filter((r) => card(r).group === f).length}`).join(', ')}</p>`;
 }
 function renderYou() {
   const p = mine();
@@ -537,7 +553,7 @@ function renderPrompt() {
     btns += `<button class="btn${P.left < 1 && !P.facing ? ' main' : ''} small" data-act="do" data-a='{"type":"stop"}'>${P.moved || P.again ? 'End turn' : 'Stay put and end turn'}</button>`;
     if (P.left < 1 && G.canMarchAgain(st, p)) btns += `<button class="btn small" data-act="do" data-a='{"type":"again"}'>Send another crew member</button>`;
   } else if (!p.free) { say = p.trip ? 'All your crew are placed. Come home.' : 'All your crew are placed. Set sail.'; btns = `<button class="btn main" data-act="${p.trip ? 'home' : 'sail'}">${p.trip ? 'Come home' : 'Set sail'}</button>`; }
-  else if (p.trip && view === 'map') { say = `${picked ? describe(tab, picked) : `Your turn at ${placeName(p.trip.dest, p.trip.at)}`}. ${pl(p.free, 'crew member')} left, ${p.supplies} of ${G.shipCap(st, p)} supplies.`; btns = iceBar(p); }
+  else if (p.trip && view === 'map') { say = `${picked ? describe(tab, picked) : `Your turn at ${placeName(p.trip.dest, p.trip.at)}`}. ${pl(p.free, 'crew member')} left, ${p.supplies} of ${G.shipCap(st, p)} supplies.${p.trip.promise ? ` Promise: ${G.promiseKept(p) ? 'done.' : `${promise[p.trip.promise].text} ${cap(progress(promise[p.trip.promise], p.trip, p.supplies))}.`}` : ''}`; btns = iceBar(p); }
   else say = p.trip ? `Your turn at ${placeName(p.trip.dest, p.trip.at)}: place a crew member, or come home.` : 'Your turn at home: place a crew member, or set sail.';
   if (myTurn() && p.supplies < G.shipCap(st, p)) btns += G.held(p, G.TINS).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'tins', card: r })}'>Open ${esc(card(r).name)}</button>`).join('');
   const own = st.log.findLastIndex((l) => l.p === me), news = listen(st.log.slice(own + 1)).slice(myTurn() && P.kind === 'turn' ? (net ? -4 : -3) : -2);
@@ -620,12 +636,16 @@ function drawDialog() {
       <button class="see" data-act="set" data-k="map" data-v="${d}" aria-label="See the ${MAPS[d].name} map">${icon('map', 18)} See map</button>
       <div class="from">${G.landings(d).map((at) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}">${landName(d, at)}</button>`).join('')}</div></section>`;
     }).join('');
-    return open(p.free ? 'Set sail' : 'Time to set sail', `<p>${p.free ? '' : 'All your crew are placed. '}You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''} Choose where to land.</p><div class="ports">${cards}</div>`, goBtn('Set sail', !!D.land));
+    return open(p.free ? 'Set sail' : 'Time to set sail', `<p>${p.free ? '' : 'All your crew are placed. '}You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''} Choose where to land.</p><div class="ports">${cards}</div>${st.promises ? promisePick() : ''}`, goBtn(D.promise ? 'Set sail with this promise' : 'Set sail', !!D.land));
   }
   if (k === 'home') {
     const due = G.levelsDue(st, p), wireless = G.has(p, 'wireless') && p.photos.length;
-    return open(p.free ? 'Come home' : 'Time to come home', `${p.free ? '' : scene('terra-nova', '50% 45%', 'All your crew are placed.')}<p>${due ? `You reached space ${p.trip.far}, beating your best${p.best[p.trip.dest] > 1 ? ` of ${p.best[p.trip.dest]}` : ''}. Choose a skill to go up.` : `You reached space ${p.trip.far}. That doesn’t beat your best, so no skill goes up.`}${p.free ? ` ${pl(p.free, 'crew member')} could still be used here.` : ''}</p>${due ? skillPick(p) : ''}${wireless ? `<h3>Send photographs by Wireless</h3>${photoRows(p)}` : ''}`, goBtn('Come home', !due || !!D.skill));
+    return open(p.free ? 'Come home' : 'Time to come home', `${p.free ? '' : scene('terra-nova', '50% 45%', 'All your crew are placed.')}<p>${due ? `You reached space ${p.trip.far}, beating your best${p.best[p.trip.dest] > 1 ? ` of ${p.best[p.trip.dest]}` : ''}. Choose a skill to go up.` : `You reached space ${p.trip.far}. That doesn’t beat your best, so no skill goes up.`}${p.free ? ` ${pl(p.free, 'crew member')} could still be used here.` : ''}</p>${homePromise(p)}${due ? skillPick(p) : ''}${wireless ? `<h3>Send photographs by Wireless</h3>${photoRows(p)}` : ''}`, goBtn('Come home', !due || !!D.skill));
   }
+}
+function promisePick() {
+  const d = D.land?.split(':')[0];
+  return `<h3>Make a promise to a backer?</h3><p class="hint">Do it on this voyage and it pays when you come home. You can take one, or none.</p><div class="proms">${st.promises.row.map((id) => { const q = promise[id], no = d && G.promiseNo(st, q, d); return promiseCard(id, { set: true, on: D.promise === id, no, note: recordNote(q, d) }); }).join('')}</div><div class="pick"><button data-act="set" data-k="promise" data-v="" aria-pressed="${!D.promise}"><b>No promise this time</b></button></div>`;
 }
 const WX_ART = {
   fair: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300L7 7M17 17l1.700 1.700M18.700 5.300L17 7M7 17l-1.700 1.700"/>',
@@ -633,11 +653,17 @@ const WX_ART = {
   storm: '<path d="M7 14.500a4 4 0 0 1 .3-8 5.500 5.500 0 0 1 10.400 1.700 3.200 3.200 0 0 1-.7 6.300M12.500 11l-3 5h4l-2.500 5"/>',
   ice: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
 };
+function homePromise(p) {
+  const q = promise[p.trip.promise];
+  if (!q) return '';
+  const x = G.promisePay(st, q), ok = G.promiseKept(p), who = esc(q.who.replace(/^The /, 'the '));
+  return `<p class="settle${ok ? ' done' : ''}">${ok ? `<b>You kept your promise to ${who}.</b> You gain ${x.fame} fame and ${x.money} money.` : `<b>You haven’t kept your promise to ${who}.</b> ${q.text} ${cap(progress(q, p.trip, p.supplies))}. Coming home now loses ${Math.min(x.lost, p.fame)} fame.`}</p>`;
+}
 const wxIcon = (w) => `<svg class="ic" aria-hidden="true" width="34" height="34" viewBox="0 0 24 24">${WX_ART[w]}</svg>`;
 const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for more supplies' : '1 more supply', calm: 'no change', storm: p.supplies ? 'lose 1 supply' : 'nothing to lose', ice: 'first space costs 1 more' }[w]; };
 function confirm() {
   const d = D, k = d.kind;
-  if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at }); }
+  if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at, ...(d.promise ? { promise: d.promise } : {}) }); }
   const photos = d.photos && Object.fromEntries(Object.entries(d.photos).filter((x) => x[1]));
   if (k === 'home') return act({ type: 'home', ...(d.skill ? { skill: Array(G.levelsDue(st, mine())).fill(d.skill) } : {}), ...(photos ? { photos } : {}) });
   if (k === 'crew') return act({ type: 'place', spot: d.spot, crew: d.n });
@@ -656,7 +682,7 @@ function showCard(r) {
   open(esc(c.name), cardHtml(r, { tag: 'div', full: true }) + tip, foot);
 }
 function showPlayer(i) { const p = st.players[i]; open(`${esc(p.name)}: ${p.fame} fame`, `<p>${i === me ? `This is you${p.real ? `, ${esc(p.real)}` : ''}. ` : p.real ? `Played by ${esc(p.real)}. ` : ''}${whereIs(p)}. ${pl(p.hand.length, 'card')} in hand. ${pl(p.trips, 'expedition')} so far.${net && i !== me ? (seatOf(i).kind === 'bot' ? ' A computer player.' : seatOf(i).away ? ' The computer is playing for them until they come back.' : '') : ''}</p>${board(p)}${fameTable([p])}`); }
-const SRC = { goals: 'Goals', science: 'Science cards', sets: 'Science sets', readings: 'Basic readings', photos: 'Photographs', depots: 'Depots, net', other: 'Other' };
+const SRC = { goals: 'Goals', science: 'Science cards', sets: 'Science sets', readings: 'Basic readings', photos: 'Photographs', depots: 'Depots, net', promises: 'Promises, net', other: 'Other' };
 const real = (p) => (p.real ? `<small class="rn">${esc(p.real)}</small>` : '');
 const fameTable = (ps, extra = []) => `<div class="scroll"><table class="res"><tr><th>Fame from</th>${ps.map((p) => `<th>${esc(p.name)}${real(p)}</th>`).join('')}</tr>${Object.entries(SRC).filter(([k]) => ps.some((p) => p.src[k])).map(([k, t]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${p.src[k]}</td>`).join('')}</tr>`).join('')}<tr class="tot"><td>Total</td>${ps.map((p) => `<td>${p.fame}</td>`).join('')}</tr>${extra.map(([t, f]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</table></div>`;
 /** Fame over the game, one line for each player. */
@@ -779,11 +805,11 @@ const DO = {
   report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
   results, player: (v) => showPlayer(+v), card: showCard, close, tomap: () => { close(); followMe(); view = 'map'; render(); centre(); }, undo: takeBack,
   view: (v) => { view = v; if (mine().trip && v !== 'you') { prefs.iceMap = v === 'map'; store.set(PKEY, prefs); if (v === 'map') followMe(); } render(); if (v === 'map') centre(); scrollTo(0, 0); }, tab: (v) => { tab = v; picked = null; renderMap(); centre(); }, zoom: () => { prefs.close = !prefs.close; store.set(PKEY, prefs); renderMap(); centre(); },
-  spot: chooseSpot, whynot: (v) => toast(G.whyNot(st, mine(), v)), sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
+  spot: chooseSpot, whynot: (v) => toast(G.whyNot(st, mine(), v)), promise: showPromise, sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
   confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
   less: () => { D.n = Math.max(1, D.n - 1); drawDialog(); }, more: () => { D.n = Math.min(D.max, D.n + 1); drawDialog(); },
   mark: (v) => { D.cards = D.cards.includes(v) ? D.cards.filter((r) => r !== v) : [...D.cards, v]; drawDialog(); }, one: (v) => { D.card = v || null; drawDialog(); },
-  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; } drawDialog(); },
+  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; if (k === 'land' && D.promise && G.promiseNo(st, promise[D.promise], v.split(':')[0])) D.promise = ''; } drawDialog(); },
   do: (v, b) => go(JSON.parse(b.dataset.a), b.dataset.sure),
 };
 document.addEventListener('click', (e) => {

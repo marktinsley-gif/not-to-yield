@@ -1,6 +1,7 @@
 // Computer players. They judge a position by the best expedition they can see from it,
 // using only what a person at the table could see (never other hands or hidden tiles).
-import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, canMarchAgain, freeStart } from './game.js';
+import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, promisePay, promiseNo, promiseKept, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, canMarchAgain, freeStart } from './game.js';
+import { promise, isKept, freshTrack } from './promises.js';
 import { nextFloat } from './rng.js';
 
 export const WEIGHTS = {
@@ -73,6 +74,7 @@ function plan(st, p, v, W, pushes, foods) {
   const endValue = ends ? Math.max(-10, Math.min(8, lead * W.finish)) * Math.max(0, Math.min(1, (130 - rounds) / 50)) + Math.max(0, rounds - 110) * 0.3 : 0;
   const sci = p.hand.filter((r) => card(r).deck === 'sci' && canResearch(p, card(r)));
   let best = { value: -1e9 }, reach = 0;
+  const Q = v.promise ? promise[v.promise] : null, T0 = v.track, won = Q ? promiseWorth(st, Q, W) : 0, lost = Q ? Math.min(promisePay(st, Q).lost, p.fame) : 0;
   const stopsAt = (k, prefix) => {
     const out = [];
     if (nodes[k].site) for (const r of sci) {
@@ -120,27 +122,40 @@ function plan(st, p, v, W, pushes, foods) {
       if (end === goal) value += goalFame + endValue;
       // Fill the crew left over with the best stops on the way.
       const order = [...stops].sort((a, b) => b.gain - a.gain);
-      const chosen = [], used = new Set();
-      let r = v.researchLeft, ph = v.photoLeft, dp = v.depotLeft, cap = v.captain ? 1 : 0, room = crew;
-      let detour = 0;
-      for (const s of order) {
-        if (room < 1) break;
-        const key = s.card ?? s.kind + s.at;
-        if (used.has(key)) continue;
-        const left = s.kind === 'research' ? r : s.kind === 'photograph' ? ph : dp;
-        if (left < 1) { if (!cap) continue; cap--; } else if (s.kind === 'research') r--; else if (s.kind === 'photograph') ph--; else dp--;
-        // Stopping between marches of 2 or 3 spaces wastes some movement.
-        const waste = speed > 1 && s.i > 0 && s.i < i && s.i % speed ? 0.6 : 0;
-        if (s.gain - waste < 0.9) continue;
-        used.add(key); chosen.push(s); value += s.gain - waste; detour += waste; room--;
+      // What a promise asks for can come before better stops, or keep crew back to camp for supplies.
+      const base = value, fills = [[order, 0]], kind = Q?.photo ? 'photograph' : Q?.sci ? 'research' : null;
+      if (kind) fills.push([[...order.filter((x) => x.kind === kind), ...order.filter((x) => x.kind !== kind)], 0]);
+      if (Q?.left) { const h = Math.ceil(Math.max(0, Q.left - Math.max(0, v.supplies - needNow)) / campGain); if (h && h <= crew) fills.push([order, h]); }
+      for (const [list, hold] of fills) {
+        const chosen = [], used = new Set();
+        let value = base, r = v.researchLeft, ph = v.photoLeft, dp = v.depotLeft, cap = v.captain ? 1 : 0, room = crew - hold;
+        let detour = 0;
+        for (const s of list) {
+          if (room < 1) break;
+          const key = s.card ?? s.kind + s.at;
+          if (used.has(key)) continue;
+          const left = s.kind === 'research' ? r : s.kind === 'photograph' ? ph : dp;
+          if (left < 1) { if (!cap) continue; cap--; } else if (s.kind === 'research') r--; else if (s.kind === 'photograph') ph--; else dp--;
+          // Stopping between marches of 2 or 3 spaces wastes some movement.
+          const waste = speed > 1 && s.i > 0 && s.i < i && s.i % speed ? 0.6 : 0;
+          if (s.gain - waste < 0.9) continue;
+          used.add(key); chosen.push(s); value += s.gain - waste; detour += waste; room--;
+        }
+        value += Math.min(room, Math.max(0, r)) * S.readingFame * 0.95;
+        if (Q) {
+          const done = (kind) => chosen.filter((s) => s.kind === kind).length;
+          const after = { far, track: { rec: T0.rec, seen: [...T0.seen, ...path.slice(0, i)], photos: T0.photos + done('photograph'), science: T0.science + done('research') } };
+          value += isKept(Q, after, hold ? 9 : Math.floor(v.supplies - needNow)) ? won : -lost;
+        }
+        if (value > best.value) best = { value, path: path.slice(0, i), stops: chosen, march, camps: camps + hold, short, room, need: needNow, end };
       }
-      value += Math.min(room, Math.max(0, r)) * S.readingFame * 0.95;
-      if (value > best.value) best = { value, path: path.slice(0, i), stops: chosen, march, camps, short, room, need: needNow, end };
     }
   }
   best.reach = reach;
   return best;
 }
+/** What keeping a promise is worth, allowing for bad luck. It fades in a very long game, or promises could put off the last goal for ever. */
+const promiseWorth = (st, q, W) => { const x = promisePay(st, q); const rounds = st.turnNo / st.players.length; return (x.fame + x.money * W.money * 0.7 * (1 - stage(st))) * 0.9 * Math.max(0, Math.min(1, (200 - rounds) / 50)); };
 function setHope(p, c, S) {
   const n = FIELDS.map((f) => p.science.filter((r) => card(r).group === f).length);
   const i = FIELDS.indexOf(c.group);
@@ -165,8 +180,11 @@ function bestTrip(st, p, W) {
     const v = { dest: d, at, crew: p.crew, captain: true, far: 1, first: true, primus: freeStart(p), heavy: w === 'ice',
       supplies: Math.max(0, Math.min(shipCap(st, p), p.supplies + (w === 'fair' ? 1 : w === 'storm' ? -1 : 0)) ) + tinned(p),
       photoLeft: st.S.iceSpots.photograph - st.ice.photograph.length * 0.6, researchLeft: st.S.iceSpots.research - st.ice.research.length * 0.6, depotLeft: st.S.iceSpots.depot - st.ice.depot.length * 0.6 };
-    const b = plan(st, p, v, W, pu, fo);
-    if (!top || b.value > top.value) top = { ...b, dest: d, at };
+    if (st.promises) v.track = freshTrack(st.record[d]);
+    for (const pr of [null, ...(st.promises?.row ?? []).filter((x) => !promiseNo(st, promise[x], d))]) {
+      const b = plan(st, p, { ...v, promise: pr }, W, pu, fo);
+      if (!top || b.value > top.value) top = { ...b, dest: d, at, promise: pr };
+    }
   }
   return top;
 }
@@ -249,7 +267,7 @@ function here(st, p, W) {
     return (memo[k] = Math.max(0, g) * W.chain);
   };
   const left = (k) => Math.max(0, spotCount(st, k) - st.ice[k].length);
-  return { depotGain, dest: t.dest, at: t.at, crew: p.free, captain: p.captain, far: t.far, first: !t.marched, primus: t.primus, heavy: t.heavy, supplies: p.supplies + tinned(p), photoLeft: left('photograph'), researchLeft: left('research'), depotLeft: left('depot') };
+  return { depotGain, promise: t.promise, track: t.track, dest: t.dest, at: t.at, crew: p.free, captain: p.captain, far: t.far, first: !t.marched, primus: t.primus, heavy: t.heavy, supplies: p.supplies + tinned(p), photoLeft: left('photograph'), researchLeft: left('research'), depotLeft: left('depot') };
 }
 
 function marchStep(st, p, W) {
@@ -313,7 +331,10 @@ function onIce(st, p, W, jitter) {
   if (now) return { type: 'place', spot: now.kind, ...(now.card ? { card: now.card } : {}) };
   // What is left to gain, against starting the next expedition sooner.
   const secured = t.far > p.best[t.dest] ? W.level * (1 - stage(st) * 0.75) + (t.far - p.best[t.dest]) * W.progress * (p.goals[t.dest] ? 0 : 1 - stage(st) * 0.5) : 0;
-  const more = b.value - secured;
+  const Q = t.promise && promise[t.promise], kept = promiseKept(p);
+  const more = b.value - secured - (Q ? (kept ? promiseWorth(st, Q, W) : -Math.min(promisePay(st, Q).lost, p.fame)) : 0);
+  if (Q?.left && kept && more < 6) return goHomeAction(st, p, W);
+  if (Q?.left && !kept && !b.path?.length && b.camps > 0 && t.far >= Q.far) return { type: 'place', spot: 'camp' };
   if (st.ending === null && t.marched && more < p.free * W.stay + jitter()) return goHomeAction(st, p, W);
   if (b.path?.length) {
     const c = stepCost(st, p, b.path[0]);
@@ -331,7 +352,7 @@ function onIce(st, p, W, jitter) {
 
 function atHome(st, p, W, jitter) {
   const trip = bestTrip(st, p, W);
-  const sailing = { type: 'sail', dest: trip.dest, at: trip.at };
+  const sailing = { type: 'sail', dest: trip.dest, at: trip.at, ...(trip.promise ? { promise: trip.promise } : {}) };
   if (!p.free) return sailing;
   const S = st.S, late = stage(st), base = trip.value, pot = potential(st, p, W);
   const keep = playable(p);

@@ -102,6 +102,10 @@ function lengths(R) {
 /** Numbers the players changed, apart from how the game ends. The worked trip only fits the usual ones. */
 const usual = (S) => Object.keys(DEFAULTS).every((k) => ['cardCopies', 'goalsToEnd', 'sharedEnd', 'turnLimit', 'goals'].includes(k) || JSON.stringify(S[k]) === JSON.stringify(DEFAULTS[k]));
 
+const promiseRules = (S) => !S.promises ? '' : `    <h3>Promises to your backers</h3><p>Four promises lie face up. When you set sail you may take <b>one</b>, free, if it fits the place you are sailing to. If you do what it says on that voyage, you gain its fame and money when you come home. If you don’t, you lose a little fame, but never go below 0.</p>
+    <p>${[['Modest', 'modest'], ['Solid', 'solid'], ['Bold', 'bold']].map(([n, k]) => { const [f, m, l] = S.promisePay[k]; return `<b>${n}:</b> ${f} fame and ${m} money, or lose ${l} fame.`; }).join('<br>')}</p>
+    <p>After each sailing the row is filled back up to four. If the player who sailed took no promise, the oldest one is discarded first. If the game ends while you are on the ice, a promise you have already done still pays, and one you haven’t costs nothing.</p>
+`;
 export function rulesHtml(S) {
   const both = S.photoRule === 1, need = S.goalsToEnd, all = need === 3, goalsN = need === 1 ? 'one goal has' : all ? 'all three goals have' : 'two of the goals have';
   const ends = S.sharedEnd ? `as soon as ${goalsN} been reached</b>${need === 1 ? ', by any player' : ', each by any player'}` : `when one player has reached ${all ? 'all three goals' : word(need) + (need === 1 ? ' goal' : ' goals')}</b>`;
@@ -175,7 +179,7 @@ export function rulesHtml(S) {
     <h3>The weather</h3><p>Four forecast cards show the weather for the next four sailings, whoever makes them. Leave early and you take the good weather. Wait, and somebody else may take it. At least one destination always has calm weather or better.</p>
     <div class="rl-wx">${[['fair', 'Take 1 supply, if your ship has room.'], ['calm', 'Nothing happens.'], ['storm', 'Lose 1 supply, if you have any.'], ['ice', 'The first space you march into costs 1 extra supply.']].map(([w, t]) => `<div class="${w === 'ice' ? 'w-ice' : w}">${wx(w, 36)}<b>${WEATHER[w]}</b><p>${t}</p></div>`).join('')}</div>
     ${eg(`<table class="rl-fc"><thead><tr><td></td><th>Next</th><th>2nd</th><th>3rd</th><th>4th</th></tr></thead><tbody>${[['north', 'calm', 'storm', 'fair', 'ice'], ['passage', 'storm', 'fair', 'calm', 'calm'], ['south', 'ice', 'calm', 'storm', 'fair']].map(([d, ...l]) => `<tr><th>${MAPS[d].name}</th>${l.map((w) => `<td class="${w === 'ice' ? 'w-ice' : w}">${wx(w)}<span>${WEATHER[w]}</span></td>`).join('')}</tr>`).join('')}</tbody></table><p>You want the South Pole, but sailing now means heavy ice. You could wait for somebody else to sail, because the next card shows calm. Or you could go to the North Pole today.</p>`)}
-    <h3>Three destinations</h3><p>The routes split and join again, so there are several ways to each goal. Every space is numbered by its distance from the landing, which is space 1.</p>
+${promiseRules(S)}    <h3>Three destinations</h3><p>The routes split and join again, so there are several ways to each goal. Every space is numbered by its distance from the landing, which is space 1.</p>
     <div class="rl-dest">${['passage', 'north', 'south'].map((d) => `<article><div>${overview(d)}</div><h4><span class="fld">${icon(d === 'passage' ? 'pass' : d, 22)}</span>${MAPS[d].name}</h4><p class="rl-far"><b>${len(d)}</b> spaces to the goal</p><p>${DEST[d][0]}</p><p class="rl-dep">${icon('depot', 22)}${DEST[d][1]}</p></article>`).join('')}</div>`)}
 
   ${stage(2, 'All destinations share the same five actions, so explorers on different maps can still block each other.', `

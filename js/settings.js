@@ -49,6 +49,9 @@ export const DEFAULTS = {
   // Fame for reaching a goal, 1st to 4th player
   goals: { passage: [28, 18, 12, 8], north: [40, 26, 16, 10], south: [52, 34, 22, 14] },
   goalsToEnd: 3,
+  // Promises to your backers (js/promises.js): 1 to play with them. For each size: fame and money if kept, fame lost if broken
+  promises: 0,
+  promisePay: { modest: [2, 2, 1], solid: [4, 3, 2], bold: [6, 4, 3] },
   sharedEnd: 1, // 1: goals reached by anyone count towards the end; 0: one player must reach them all
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
   // The level gained for beating your personal best
@@ -85,6 +88,7 @@ export const EDITABLE = [
     ['photoNumbers.near', 'Token on spaces 2 to 5'], ['photoNumbers.middle', 'Token on spaces 6 to 9'], ['photoNumbers.far', 'Token on spaces 10 to 13'],
     ['photoNumbers.furthest', 'Token on spaces 14 and beyond'], ['photoFameByPublicity', 'Extra fame, publicity 0 to 5'], ['photoMoneyTimes', 'Money for each number on the token'], ['photoRule', 'A lecture pays: 1 for fame and money, 0 for one of them'],
   ]],
+  ['Promises to your backers', [['promises', 'Play with promises: 1 for yes, 0 for no'], ['promisePay.modest', 'Modest: fame, money, fame lost'], ['promisePay.solid', 'Solid: fame, money, fame lost'], ['promisePay.bold', 'Bold: fame, money, fame lost']]],
   ['Length and levels', [['goalsToEnd', 'Goals reached to end the game'], ['sharedEnd', 'Who must reach them: 1 for anyone, 0 for one player'], ['turnLimit', 'Turns each before the game ends (0 for no limit)'], ['bestLevels', 'Levels for beating your best'], ['manyCrew', 'Several crew in one turn: 1 for yes, 0 for no']]],
 ];
 

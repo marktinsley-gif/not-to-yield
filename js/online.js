@@ -5,7 +5,7 @@
 //
 // For local tests, ?peerserver=host:port points at a private PeerJS server.
 
-export const PROTOCOL = 3; // raise this whenever the rules, the maps or these messages change
+export const PROTOCOL = 4; // raise this whenever the rules, the maps or these messages change
 const PREFIX = 'not-to-yield-table-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BEAT_MS = 4000; // both ends say "still here" this often: a page that dies sends no goodbye
@@ -107,7 +107,7 @@ export function cleanAction(a) {
       for (const k of ['card', 'skill']) if (a[k] !== undefined) { if (!word(a[k])) return null; o[k] = a[k]; }
       if (['techMarket', 'sciMarket'].includes(o.spot) && !o.cards) return null;
       return photos() ? o : null;
-    case 'sail': return word(a.dest) && word(a.at) ? { ...o, dest: a.dest, at: a.at } : null;
+    case 'sail': return word(a.dest) && word(a.at) && (a.promise === undefined || word(a.promise)) ? { ...o, dest: a.dest, at: a.at, ...(a.promise ? { promise: a.promise } : {}) } : null;
     case 'home': if (a.skill !== undefined) { if (!words(a.skill)) return null; o.skill = [...a.skill]; } return photos() ? o : null;
     case 'spend': return word(a.card) ? { ...o, card: a.card } : null;
     case 'step': return word(a.to) ? { ...o, to: a.to, ...(a.depot === true ? { depot: true } : {}) } : null;
@@ -123,6 +123,7 @@ export function viewFor(st, me) {
   const v = structuredClone({ ...st, rng: null, seed: null, log: st.log.slice(-80) });
   for (const d in v.maps) for (const k in v.maps[d].tiles) if (!v.maps[d].shown[k]) v.maps[d].tiles[k] = 'hidden';
   for (const k of ['tech', 'sci']) { v[k].deck = []; v[k].discard = []; }
+  if (v.promises) { v.promises.deck = []; v.promises.discard = []; }
   v.players.forEach((p, i) => { if (i !== me) p.hand = p.hand.map(() => 'hidden'); });
   return v;
 }

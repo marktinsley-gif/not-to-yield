@@ -4,6 +4,7 @@ import { createRng, nextFloat, nextInt, shuffle } from './rng.js';
 import { MAPS } from './maps.js';
 import { CARDS } from './cards.js';
 import { DEFAULTS } from './settings.js';
+import { PROMISES, promise, freshTrack, isKept } from './promises.js';
 
 export { MAPS };
 export class IllegalAction extends Error {}
@@ -69,12 +70,14 @@ export function createGame({ seed, players, settings }) {
     refill(st, deck);
   }
   st.forecast = [0, 1, 2, 3].map(() => drawForecast(st));
+  if (S.promises) { st.promises = { row: [], deck: shuffle(PROMISES.map((q) => q.id), rng), discard: [] }; fillPromises(st); st.record = { passage: 1, north: 1, south: 1 }; }
   st.players = players.map((p, i) => ({
     id: i, name: p.name, real: p.real ?? '', who: p.who ?? p.name, color: p.color, bot: !!p.bot, lean: p.lean ?? null,
     money: S.startMoney, supplies: S.startSupplies, crew: S.startCrew, free: S.startCrew, captain: true, fresh: 0,
     ship: null, skills: { navigation: 0, science: 0, publicity: 0 }, best: { passage: 1, north: 1, south: 1 },
     hand: [], tech: [], science: [], sets: 0, photos: [], goals: {},
-    fame: 0, src: { goals: 0, science: 0, sets: 0, readings: 0, photos: 0, depots: 0, other: 0 },
+    fame: 0, src: { goals: 0, science: 0, sets: 0, readings: 0, photos: 0, depots: 0, other: 0, ...(S.promises ? { promises: 0 } : {}) },
+    ...(S.promises ? { kept: 0, broken: 0 } : {}),
     trip: null, trips: 0, turns: 0, uses: {}, reached: [],
   }));
   st.home = Object.fromEntries(HOME_SPOTS.map((k) => [k, []]));
@@ -84,6 +87,25 @@ export function createGame({ seed, players, settings }) {
   st.pending = { player: st.turn, kind: 'turn' };
   log(st, null, `${st.players[st.turn].name} goes first.`);
   return st;
+}
+
+function fillPromises(st) {
+  const Q = st.promises;
+  while (Q.row.length < 4) { if (!Q.deck.length) Q.deck = shuffle(Q.discard.splice(0), st.rng); if (!Q.deck.length) return; Q.row.push(Q.deck.pop()); }
+}
+export const promisePay = (st, q) => { const [fameWon, money, lost] = st.S.promisePay[['', 'modest', 'solid', 'bold'][q.size]]; return { fame: fameWon, money, lost }; };
+/** Why this promise can't be made for a voyage to this map, or null. */
+export const promiseNo = (st, q, d) => (q.map && q.map !== d ? `For the ${MAPS[q.map].name} only.` : q.record && st.record[d] >= MAPS[d].nodes[goalOf[d]].n ? 'Nobody can go further on that map.' : null);
+/** Has this player already done what they promised on this voyage? */
+export const promiseKept = (p) => !!p.trip?.promise && isKept(promise[p.trip.promise], p.trip, p.supplies);
+/** On coming home, or for those still out when the game ends, who lose nothing. */
+function settlePromise(st, p, atEnd) {
+  if (!p.trip?.promise) return;
+  const q = promise[p.trip.promise], pay = promisePay(st, q);
+  if (promiseKept(p)) { p.kept++; fame(p, pay.fame, 'promises'); p.money += pay.money; log(st, p.id, `keeps the promise to ${q.who.replace(/^The /, 'the ')}, for ${pay.fame} fame and ${pay.money} money.`, 'big'); }
+  else if (!atEnd) { p.broken++; const was = p.fame; fame(p, -pay.lost, 'promises'); log(st, p.id, `breaks the promise to ${q.who.replace(/^The /, 'the ')}, and loses ${was - p.fame} fame.`, 'big'); }
+  st.promises.discard.push(q.id);
+  p.trip.promise = null;
 }
 
 function drawForecast(st) {
@@ -334,6 +356,7 @@ function place(st, p, a) {
       p.science.push(a.card);
       const bonus = (shipIs(p, 'discovery') || shipIs(p, 'terra-nova')) && !t.scienceDone ? 2 : 0;
       t.scienceDone = true;
+      if (t.track) t.track.science++;
       fame(p, c.fame + bonus, 'science');
       log(st, p.id, `publishes ${c.name} for ${c.fame + bonus} fame.`, 'big');
       const sets = Math.min(...FIELDS.map((f) => p.science.filter((r) => card(r).group === f).length));
@@ -346,7 +369,7 @@ function place(st, p, a) {
       if (fx(c) === 'rae-strait' && Object.keys(m.tiles).some((k) => !m.shown[k])) { st.pending = { player: p.id, kind: 'reveal' }; return; }
       break;
     }
-    case 'photograph': { const n = m.photos[t.at], f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); (p.album ??= []).push({ d: t.dest, k: t.at }); delete m.photos[t.at]; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
+    case 'photograph': { if (t.track) t.track.photos++; const n = m.photos[t.at], f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); (p.album ??= []).push({ d: t.dest, k: t.at }); delete m.photos[t.at]; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
     case 'depot': {
       m.depots[t.at] = p.id;
       const got = has(p, 'soldered-fuel-cans') ? supply(st, p, 2) : 0;
@@ -426,6 +449,7 @@ function marching(st, p, a) {
   P.facing = null; P.left--; P.moved++;
   const n = MAPS[t.dest].nodes[a.to];
   if (n.n > t.far) t.far = n.n;
+  if (t.track) { t.track.seen.push(a.to); st.record[t.dest] = Math.max(st.record[t.dest], n.n); }
   if (n.goal && !p.goals[t.dest]) {
     const f = st.S.goals[t.dest][m.finishers.length] ?? 0;
     m.finishers.push(p.id);
@@ -461,6 +485,11 @@ function clearCrew(st, p) {
 function sail(st, p, a) {
   if (p.trip) no('You are already on the ice.');
   if (!DESTS.includes(a.dest) || !landings(a.dest).includes(a.at)) no('Choose a landing.');
+  if (a.promise) {
+    if (!st.promises?.row.includes(a.promise)) no('That promise has gone.');
+    const err = promiseNo(st, promise[a.promise], a.dest);
+    if (err) no(err);
+  }
   clearCrew(st, p);
   p.trips++;
   p.trip = { dest: a.dest, at: a.at, far: 1, spaces: 0, heavy: false, marched: false, scienceDone: false, primus: freeStart(p) };
@@ -470,6 +499,13 @@ function sail(st, p, a) {
   if (w === 'storm' && !shipIs(p, 'fram')) note = supply(st, p, -1) ? ', and loses 1 supply' : '';
   if (w === 'ice' && !shipIs(p, 'fram')) { p.trip.heavy = true; note = ', so the first space costs 1 extra supply'; }
   log(st, p.id, `sails for the ${MAPS[a.dest].name} (${placeName(a.dest, a.at)}). ${WEATHER[w]}${note}.`, 'sail');
+  if (st.promises) {
+    const Q = st.promises;
+    p.trip.track = freshTrack(st.record[a.dest]);
+    p.trip.promise = a.promise ?? null;
+    if (a.promise) { Q.row.splice(Q.row.indexOf(a.promise), 1); const q = promise[a.promise]; log(st, p.id, `makes a promise to ${q.who.replace(/^The /, 'the ')}: ${q.text[0].toLowerCase()}${q.text.slice(1)}`); } else Q.discard.push(Q.row.shift());
+    fillPromises(st);
+  }
   st.forecast.shift();
   st.forecast.push(drawForecast(st));
   for (const deck of ['tech', 'sci']) { const gone = st[deck].market.shift(); if (gone) st[deck].discard.push(gone); refill(st, deck); }
@@ -489,6 +525,7 @@ function goHome(st, p, a) {
   if (t.far > p.best[t.dest]) p.best[t.dest] = t.far;
   if (due) for (const k of picks) p.skills[k] = Math.min(5, p.skills[k] + 1);
   log(st, p.id, `comes home from the ${MAPS[t.dest].name}, having reached space ${t.far}${due ? `: a new best, so ${picks.join(' and ')} goes up to ${p.skills[picks[0]]}` : ''}.`, 'sail');
+  settlePromise(st, p);
   clearCrew(st, p);
   p.trip = null;
   if (a.photos && Object.keys(a.photos).length) cashPhotos(st, p, a.photos, 'sends reports by wireless');
@@ -530,6 +567,7 @@ function nextPlayer(st) {
 }
 
 function finish(st) {
+  if (st.promises) for (const q of st.players) settlePromise(st, q, true);
   st.over = true;
   st.pending = { player: null, kind: 'over' };
   const top = Math.max(...st.players.map((q) => q.fame));
