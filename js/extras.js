@@ -1,5 +1,6 @@
 // The parts around the game: sounds, sharing, installing, keeping the screen on, past games and the first-game tour.
 import { GAME_NAME } from './settings.js';
+import { fullName } from './game.js';
 
 // ---------- sharing ----------
 export const canShare = () => typeof navigator.share === 'function';
@@ -106,4 +107,4 @@ document.addEventListener('click', (e) => {
 }, true);
 document.addEventListener('scroll', placeRing, { passive: true, capture: true });
 window.addEventListener('resize', placeRing);
-export const shareResult = (st) => `${GAME_NAME}: ${st.winners.map((i) => st.players[i].name).join(' and ')} ${st.winners.length > 1 ? 'shared the win' : 'won'}!\n${[...st.players].sort((a, b) => b.fame - a.fame).map((p) => `${p.name}, ${p.fame} fame`).join('\n')}\n${location.origin}${location.pathname}`;
+export const shareResult = (st) => `${GAME_NAME}: ${st.winners.map((i) => fullName(st.players[i])).join(' and ')} ${st.winners.length > 1 ? 'shared the win' : 'won'}!\n${[...st.players].sort((a, b) => b.fame - a.fame).map((p) => `${fullName(p)}, ${p.fame} fame`).join('\n')}\n${location.origin}${location.pathname}`;

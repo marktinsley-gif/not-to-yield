@@ -31,6 +31,8 @@ for (const d of DESTS) {
   for (const [a, b] of MAPS[d].edges) { NEXT[d][a].push(b); NEXT[d][b].push(a); }
 }
 export const goalOf = Object.fromEntries(DESTS.map((d) => [d, Object.keys(MAPS[d].nodes).find((k) => MAPS[d].nodes[k].goal)]));
+/** A player's explorer, with their own name in brackets if they are a person. */
+export const fullName = (p) => (p.real ? `${p.name} (${p.real})` : p.name);
 export const landings = (d) => Object.keys(MAPS[d].nodes).filter((k) => MAPS[d].nodes[k].start);
 export const placeName = (d, k) => MAPS[d].nodes[k].label ?? `space ${MAPS[d].nodes[k].n}`;
 
@@ -68,7 +70,7 @@ export function createGame({ seed, players, settings }) {
   }
   st.forecast = [0, 1, 2, 3].map(() => drawForecast(st));
   st.players = players.map((p, i) => ({
-    id: i, name: p.name, who: p.who ?? p.name, color: p.color, bot: !!p.bot, lean: p.lean ?? null,
+    id: i, name: p.name, real: p.real ?? '', who: p.who ?? p.name, color: p.color, bot: !!p.bot, lean: p.lean ?? null,
     money: S.startMoney, supplies: S.startSupplies, crew: S.startCrew, free: S.startCrew, captain: true, fresh: 0,
     ship: null, skills: { navigation: 0, science: 0, publicity: 0 }, best: { passage: 1, north: 1, south: 1 },
     hand: [], tech: [], science: [], sets: 0, photos: [], goals: {},

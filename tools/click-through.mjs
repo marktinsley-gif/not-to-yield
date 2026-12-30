@@ -7,7 +7,7 @@ await pg.goto('http://localhost:8140/index.html'); await pg.waitForSelector('.st
 const shot = (n) => pg.screenshot({ path: `/tmp/s-${tag}-${n}.png` });
 await shot('0start');
 await pg.evaluate(() => localStorage.setItem('not-to-yield-prefs', '{"speed":"instant","toured":true}')); await pg.reload(); await pg.waitForSelector('.start');
-await pg.click('[data-act=new]');
+await pg.fill('#name', 'Tester'); await pg.click('[data-act=new]');
 let n = 0, wide = 0; const seen = {}, t0 = Date.now(), got = new Set();
 const snap = async (k) => { if (!got.has(k)) { got.add(k); await shot(k); } };
 while (n++ < max && Date.now() - t0 < 90000) {

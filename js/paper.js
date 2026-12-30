@@ -42,7 +42,7 @@ export function newspaper(st, esc) {
   const stories = done.map((x, i) => `<h3>${MAPS[x.d].name} ${i === 2 ? 'falls at last' : 'reached'}</h3><p>${esc(x.p.name)} got there first, on turn ${x.at.turn}, during expedition ${x.at.trip}.</p>`)
     .concat(not.map(({ d }) => { const top = Math.max(...st.players.map((p) => far(p, d))), who = st.players.filter((p) => far(p, d) === top); return `<h3>${MAPS[d].name} unconquered</h3><p>${top < 2 ? 'Nobody got beyond the landing.' : `Nobody got there. ${and(who.map((p) => esc(p.name)))} came closest, at space ${top}.`}</p>`; }));
   const bests = [most(st, 'Most discoveries', (p) => p.science.length, (n) => pl(n, 'science card'), esc), most(st, 'Best photographer', (p) => album(p).length, (n) => pl(n, 'photograph'), esc), most(st, 'Most restless', (p) => p.trips, (n) => pl(n, 'expedition'), esc), most(st, 'Biggest crew', (p) => p.crew, (n) => `${n} crew`, esc)].filter(Boolean).slice(0, 3);
-  const rows = P.map((p) => { const s = science(p), rest = p.fame - p.src.goals - s - p.src.photos; return `<tr class="${st.winners.includes(p.id) ? 'w' : ''}"><td>${meeple(p.color, 20)} ${esc(p.name)}</td><td>${p.src.goals}</td><td>${s}</td><td>${p.src.photos}</td><td>${rest < 0 ? `−${-rest}` : rest}</td><td><b>${p.fame}</b></td></tr>`; }).join('');
+  const rows = P.map((p) => { const s = science(p), rest = p.fame - p.src.goals - s - p.src.photos; return `<tr class="${st.winners.includes(p.id) ? 'w' : ''}"><td>${meeple(p.color, 20)} ${esc(p.name)}${p.real ? `<small class="rn">${esc(p.real)}</small>` : ''}</td><td>${p.src.goals}</td><td>${s}</td><td>${p.src.photos}</td><td>${rest < 0 ? `−${-rest}` : rest}</td><td><b>${p.fame}</b></td></tr>`; }).join('');
   const front = `<div class="mast"><b>The Polar Gazette</b><span>Final edition. ${pl(Math.max(...st.players.map((p) => p.turns)), 'turn')} each, ${pl(st.players.reduce((a, p) => a + p.trips, 0), 'expedition')} in all</span></div>
   <p class="stand">${w.length > 1 ? `${and(w.map((p) => esc(p.name)))} finish level on ${w[0].fame} fame` : `${w[0].fame} fame, beating ${esc(second.name)} by ${w[0].fame - second.fame}`}</p>
   <figure class="front"><img src="${L.pic.src}" alt="" style="object-position:${L.pic.at}"><figcaption>${L.pic.cap}</figcaption></figure>
@@ -56,7 +56,7 @@ export function newspaper(st, esc) {
       const f = far(p, d), k = Object.keys(N).find((x) => (p.goals[d] ? N[x].goal : N[x].n === f));
       if (!p.goals[d] && f < 2) { off.push(esc(p.name)); return ''; }
       (at[k] ??= []).push(p);
-      return `<li>${meeple(p.color, 20)} ${esc(p.name)} <span>${p.goals[d] ? ['', 'first', 'second', 'third', 'fourth'][p.goals[d]] : `space ${f} of ${Object.values(N).find((x) => x.goal).n}`}</span></li>`;
+      return `<li>${meeple(p.color, 20)} ${esc(p.name)}${p.real ? ` (${esc(p.real)})` : ''} <span>${p.goals[d] ? ['', 'first', 'second', 'third', 'fourth'][p.goals[d]] : `space ${f} of ${Object.values(N).find((x) => x.goal).n}`}</span></li>`;
     }).join('');
     const men = Object.entries(at).map(([k, l]) => l.map((p, i) => `<g transform="translate(${N[k].x + (i - (l.length - 1) / 2) * 34 - 28} ${N[k].y - 64})">${meeple(p.color, 56)}</g>`).join('')).join('');
     return `<div class="pmap"><h4>${icon(ICON[d], 22)} ${MAPS[d].name}</h4><div aria-hidden="true">${mapSvg(bare, d).replace('id="mapsvg"', '').replace('</svg>', `${men}</svg>`)}</div><ul>${say}</ul>${off.length ? `<p>${and(off)} never got beyond a landing.</p>` : ''}</div>`;

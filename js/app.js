@@ -54,7 +54,7 @@ setTimeout(() => { for (const k in PHOTOS) new Image().src = `img/photos/${k}.jp
 const face = (n, big) => (EXPLORER_INFO[n].art ? `<img src="img/explorers/${EXPLORER_INFO[n].art}" alt="${big ? `Portrait of ${EXPLORER_INFO[n].full}` : ''}" width="480" height="600">` : `<span class="noface" aria-hidden="true">${EXPLORER_INFO[n].full.split(' ').map((w) => w[0]).join('')}</span>`);
 const whoCard = () => { const x = EXPLORER_INFO[prefs.who] ?? EXPLORER_INFO.Amundsen; return `<b>${x.full}</b><i>${x.life}</i><p>${x.bio}</p>${x.credit ? `<small>${x.credit}</small>` : ''}`; };
 const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${face(n)}<span>${n}</span></button>`).join('')}</div><div class="bio" aria-live="polite">${whoCard()}</div>`;
-const nameBox = () => `<label class="name">Your name<input id="name" value="${esc(prefs.name)}" maxlength="16" autocomplete="off" data-keep></label>`;
+const nameBox = () => `<label class="name first">What’s your name?<input id="name" value="${esc(prefs.name)}" maxlength="16" autocomplete="off" data-keep></label>`;
 const intro = '<p class="lead">Lead a polar expedition. Raise money and buy gear at home, sail for the North Pole, the South Pole or the Northwest Passage, and get as far as your crew and supplies allow. The most fame wins.</p>';
 const CREDITS = 'A playtest version. All explorers play the same way for now, and the numbers are first guesses. Most card pictures were made with AI. The ones worked up from expedition photographs carry a credit on the enlarged card. The ship at the top is the Terra Nova, from a photograph by Herbert Ponting, The Great White South, 1923. The pictures at the photograph spots are period photographs and prints, not AI. Map relief: Copernicus WorldDEM-90, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA. Coastlines: Natural Earth.';
 const page = (body) => { document.body.dataset.screen = 'start'; document.title = GAME_NAME; $('#app').innerHTML = `<div class="start"><header><h1>${GAME_NAME}</h1><p>${GAME_SUBTITLE}</p></header><div class="setup">${body}</div></div>`; };
@@ -66,8 +66,8 @@ function startScreen(problem = '') {
   if (code && online && hosted?.table.code !== code) return page(`${warn}<h2>You’re invited to play</h2>${intro}
   ${nameBox()}<h3>Choose your explorer</h3>${whoPick()}<div class="row"><button class="btn main big-btn" data-act="joinlink" data-v="${code}">Join the table</button><button class="btn" data-act="help">How to play</button><button class="btn" data-act="notable">Go to the start page</button></div><small>${CREDITS}</small>`);
   page(`${warn}${hosted && online ? `<div class="notice"><span>${hosted.st ? 'Your online game isn’t finished.' : 'Your table is still open.'} Table <b>${hosted.table.code}</b></span><button class="btn main" data-act="reopen">${hosted.st ? 'Carry on with it' : 'Go back to it'}</button></div>` : ''}
-  ${intro}<h2>Choose your explorer</h2>${whoPick()}
-  <div class="modes"><section><h3>Play with friends</h3>${online ? `<p>Each of you plays on your own phone or computer. The computer plays any empty seats.</p>${nameBox()}<button class="btn main" data-act="host">Host a table</button><div class="join"><label class="name">Or join with a table code<input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="btn" data-act="joincode">Join</button></div>` : '<p>Online play isn’t available in this view.</p>'}</section>
+  ${intro}${nameBox()}<h2>Choose your explorer</h2>${whoPick()}
+  <div class="modes"><section><h3>Play with friends</h3>${online ? `<p>Each of you plays on your own phone or computer. The computer plays any empty seats.</p><button class="btn main" data-act="host">Host a table</button><div class="join"><label class="name">Or join with a table code<input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="btn" data-act="joincode">Join</button></div>` : '<p>Online play isn’t available in this view.</p>'}</section>
   <section><h3>Play against the computer</h3><p>You against three computer players.</p><button class="btn main" data-act="new">Start a new game</button>${saved?.st ? '<button class="btn" data-act="continue">Carry on with your last game</button>' : ''}</section></div>
   <div class="row"><button class="btn" data-act="help">How to play</button><button class="btn" data-act="past">Past games</button>${X.installed() ? '' : '<button class="btn" data-act="install">Install as an app</button>'}<button class="btn" data-act="numbers">Change the numbers${changed ? ` (${changed} changed)` : ''}</button></div>
   <small>${CREDITS}</small>`);
@@ -130,13 +130,13 @@ async function reopenTable() {
   const h = openHosted(); if (!h) return startScreen();
   net = { friends: h.friends ?? [] };
   const table = HostTable.restore(h.table, hostHooks);
-  if (await openTable(table, true) && h.st) { st = h.st; me = 0; notes = h.notes ?? []; undo = []; ended = st.over; X.keepAwake(true); begin(); publish(); }
+  if (await openTable(table, true) && h.st) { st = ownNames(h.st); me = 0; notes = h.notes ?? []; undo = []; ended = st.over; X.keepAwake(true); begin(); publish(); }
 }
 function deal() {
   const t = net.table, seed = randomSeed(), leans = Object.keys(LEANS), free = EXPLORERS.filter((n) => !t.seats.some((s) => s.who === n));
   t.seats = t.seats.filter((s) => s.kind !== 'empty');
   t.seats.forEach((s, i) => { if (s.kind === 'bot') { s.who = free.splice(Math.floor(Math.random() * free.length), 1)[0]; s.name = t.freeName(s.who, i); s.lean = leans[(seed + i) % leans.length]; } });
-  st = G.createGame({ seed, players: t.seats.map((s, i) => ({ name: s.name, who: s.who, color: COLORS[i], bot: s.kind === 'bot', lean: s.lean })), settings: { ...settings(), turnLimit: t.length } });
+  st = G.createGame({ seed, players: t.seats.map((s, i) => ({ name: s.who, real: s.kind === 'bot' ? '' : s.name, who: s.who, color: COLORS[i], bot: s.kind === 'bot', lean: s.lean })), settings: { ...settings(), turnLimit: t.length } });
   t.started = true; t.gid = randomId(); t.n = 0; st.id = t.gid;
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   save(); publish(); begin();
@@ -176,7 +176,7 @@ function fromHost(m) {
   if (m.t !== 'game' || !m.st?.players) return;
   const fresh = m.g !== net.gid, before = fresh ? null : st, moved = m.n !== net.n;
   Object.assign(net, { seats: m.seats, you: m.you, gid: m.g, n: m.n, back: m.back, waiting: false });
-  st = m.st; me = m.you;
+  st = ownNames(m.st); me = m.you;
   if (fresh) { undo = []; notes = []; ended = st.over; view = 'act'; tab = 'south'; picked = null; heard = null; close(); X.keepAwake(true); begin(); return; }
   if (moved && before) follow(before);
   if (D && (!myTurn() || (moved && before?.pending.player !== me))) close();
@@ -208,16 +208,19 @@ function play(i, a) {
 }
 
 function newGame() {
+  if (!takeName()) return;
   const seed = randomSeed(), others = EXPLORERS.filter((n) => n !== prefs.who);
   const r = createRng(seed + 1), pick = () => others.splice(Math.floor((r.s = (r.s * 1103515245 + 12345) >>> 0) / 4294967296 * others.length), 1)[0];
   const leans = Object.keys(LEANS);
-  const players = [{ name: prefs.who, color: 'red' }, ...[1, 2, 3].map((i) => ({ name: pick(), color: COLORS[i], bot: true, lean: leans[(seed + i) % leans.length] }))];
+  const players = [{ name: prefs.who, real: prefs.name, color: 'red' }, ...[1, 2, 3].map((i) => ({ name: pick(), color: COLORS[i], bot: true, lean: leans[(seed + i) % leans.length] }))];
   net = null; st = G.createGame({ seed, players, settings: settings() }); st.id = randomId();
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   begin();
 }
 function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); else { asked = null; if (marching() && (st.pending.facing || st.pending.moved)) marchPop(null); else askNow(); } }
-function resume(d) { ({ st, me } = d); notes = d.notes ?? []; undo = d.undo ?? []; ended = st.over; heard = null; net = null; begin(); }
+/** Games begun before explorers and players had separate names. */
+function ownNames(s) { for (const p of s.players) if (p.real === undefined) { p.real = ''; if (!p.bot && p.who && p.who !== p.name) { p.real = p.name; p.name = p.who; } } return s; }
+function resume(d) { ({ st, me } = d); ownNames(st); notes = d.notes ?? []; undo = d.undo ?? []; ended = st.over; heard = null; net = null; begin(); }
 
 // ---------- playing ----------
 function act(a) {
@@ -278,7 +281,7 @@ function shell() {
 }
 function render() {
   document.body.dataset.view = view;
-  $('#players').innerHTML = st.players.map((p) => `<button class="pl" style="--c:${PLAYER[p.color]}" data-act="player" data-v="${p.id}" data-on="${st.pending.player === p.id ? 1 : 0}"><b>${p.id === me ? 'You' : esc(p.name)}</b><span class="big">${p.fame}</span><span class="at">${whereShort(p)}</span></button>`).join('');
+  $('#players').innerHTML = st.players.map((p) => `<button class="pl${p.id === me ? ' me' : ''}" style="--c:${PLAYER[p.color]}" data-act="player" data-v="${p.id}" data-on="${st.pending.player === p.id ? 1 : 0}"><b>${esc(p.name)}</b><span class="big">${p.fame}</span><span class="real">${p.id === me ? `${esc(p.real) || 'You'}${p.real ? '<i> (you)</i>' : ''}` : p.real ? esc(p.real) : 'Computer'}</span><span class="at">${whereShort(p)}</span></button>`).join('');
   renderAct(); renderMap(); renderYou(); renderPrompt();
   $('#views').innerHTML = [['act', mine().trip ? 'march' : 'home', mine().trip ? 'On the ice' : 'Home'], ['map', 'flag', 'Maps'], ['you', 'workshop', 'You and cards']].map(([v, i, t]) => `<button data-act="view" data-v="${v}" aria-selected="${view === v}">${icon(i, 20)}${t}</button>`).join('');
 }
@@ -518,10 +521,10 @@ function renderPrompt() {
   const p = mine(), el = $('#prompt'), P = st.pending;
   let say = '', btns = '';
   const back = (guest() ? net.back : host() ? canUndo(me) : undo.length) ? '<button class="btn dark small" data-act="undo">Take back</button>' : '';
-  if (st.over) { say = `${st.winners.map((i) => st.players[i].name).join(' and ')} ${st.winners.length > 1 ? 'share the win' : 'wins'} with ${st.players[st.winners[0]].fame} fame.`; btns = '<button class="btn main" data-act="results">See the results</button>'; }
+  if (st.over) { say = `${st.winners.map((i) => G.fullName(st.players[i])).join(' and ')} ${st.winners.length > 1 ? 'share the win' : 'wins'} with ${st.players[st.winners[0]].fame} fame.`; btns = '<button class="btn main" data-act="results">See the results</button>'; }
   else if (guest() && !net.room?.up()) say = 'Connection lost. Getting back to the table…';
   else if (guest() && net.waiting) say = 'Sending your move…';
-  else if (!myTurn()) say = seatOf(P.player) && !auto(P.player) && host() && !seatOf(P.player).id ? `Waiting for ${st.players[P.player].name} to come back. The computer takes over in a moment.` : `${st.players[P.player].name} is ${st.players[P.player].trip ? 'on the ice' : 'at home'}…${host() && !net.table.room?.up() ? ' (Reconnecting to the internet)' : ''}`;
+  else if (!myTurn()) say = seatOf(P.player) && !auto(P.player) && host() && !seatOf(P.player).id ? `Waiting for ${G.fullName(st.players[P.player])} to come back. The computer takes over in a moment.` : `${st.players[P.player].name} is ${st.players[P.player].trip ? 'on the ice' : 'at home'}…${host() && !net.table.room?.up() ? ' (Reconnecting to the internet)' : ''}`;
   else if (P.kind === 'reveal') say = 'Turn over one hidden tile on this map: tap it.';
   else if (P.kind === 'march') {
     const ss = steps();
@@ -651,15 +654,16 @@ function showCard(r) {
   const tip = inHand && c.spend === 'push' && P.kind !== 'march' ? '<p>Push can only be spent during a March.</p>' : '';
   open(esc(c.name), cardHtml(r, { tag: 'div', full: true }) + tip, foot);
 }
-function showPlayer(i) { const p = st.players[i]; open(`${esc(p.name)}${i === me ? ' (you)' : ''}: ${p.fame} fame`, `<p>${whereIs(p)}. ${pl(p.hand.length, 'card')} in hand. ${pl(p.trips, 'expedition')} so far.${p.who && p.who !== p.name ? ` Playing as ${p.who}.` : ''}${net && i !== me ? (seatOf(i).kind === 'bot' ? ' A computer player.' : seatOf(i).away ? ' The computer is playing for them until they come back.' : '') : ''}</p>${board(p)}${fameTable([p])}`); }
+function showPlayer(i) { const p = st.players[i]; open(`${esc(p.name)}: ${p.fame} fame`, `<p>${i === me ? `This is you${p.real ? `, ${esc(p.real)}` : ''}. ` : p.real ? `Played by ${esc(p.real)}. ` : ''}${whereIs(p)}. ${pl(p.hand.length, 'card')} in hand. ${pl(p.trips, 'expedition')} so far.${net && i !== me ? (seatOf(i).kind === 'bot' ? ' A computer player.' : seatOf(i).away ? ' The computer is playing for them until they come back.' : '') : ''}</p>${board(p)}${fameTable([p])}`); }
 const SRC = { goals: 'Goals', science: 'Science cards', sets: 'Science sets', readings: 'Basic readings', photos: 'Photographs', depots: 'Depots, net', other: 'Other' };
-const fameTable = (ps, extra = []) => `<div class="scroll"><table class="res"><tr><th>Fame from</th>${ps.map((p) => `<th>${esc(p.name)}</th>`).join('')}</tr>${Object.entries(SRC).filter(([k]) => ps.some((p) => p.src[k])).map(([k, t]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${p.src[k]}</td>`).join('')}</tr>`).join('')}<tr class="tot"><td>Total</td>${ps.map((p) => `<td>${p.fame}</td>`).join('')}</tr>${extra.map(([t, f]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+const real = (p) => (p.real ? `<small class="rn">${esc(p.real)}</small>` : '');
+const fameTable = (ps, extra = []) => `<div class="scroll"><table class="res"><tr><th>Fame from</th>${ps.map((p) => `<th>${esc(p.name)}${real(p)}</th>`).join('')}</tr>${Object.entries(SRC).filter(([k]) => ps.some((p) => p.src[k])).map(([k, t]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${p.src[k]}</td>`).join('')}</tr>`).join('')}<tr class="tot"><td>Total</td>${ps.map((p) => `<td>${p.fame}</td>`).join('')}</tr>${extra.map(([t, f]) => `<tr><td>${t}</td>${ps.map((p) => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</table></div>`;
 /** Fame over the game, one line for each player. */
 function chart() {
   const T = [st.players.map(() => 0), ...(st.track ?? []), st.players.map((p) => p.fame)], n = T.length - 1, W = 600, H = 210, top = Math.max(20, ...T.flat());
   if (n < 4) return '';
   const x = (i) => 34 + (i / n) * (W - 44), y = (v) => H - 24 - (v / top) * (H - 36), ticks = [0, 0.5, 1].map((f) => Math.round(top * f));
-  return `<h3>Fame through the game</h3><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fame through the game">${ticks.map((v) => `<path d="M34 ${y(v)}H${W - 10}" stroke="#17262b33"/><text x="28" y="${y(v) + 5}" text-anchor="end">${v}</text>`).join('')}<text x="34" y="${H - 4}">Start</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">Turn ${n - 1}</text>${st.players.map((p, i) => { const d = T.map((r, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(r[i]).toFixed(1)}`).join(''); return `<path d="${d}" fill="none" stroke="#17262b" stroke-width="${p.color === 'white' ? 6 : 0}"/><path d="${d}" fill="none" stroke="${PLAYER[p.color]}" stroke-width="3.500" stroke-linejoin="round"/>`; }).join('')}</svg><p class="key">${st.players.map((p) => `<span>${meeple(p.color, 20)} ${esc(p.name)}</span>`).join('')}</p>`;
+  return `<h3>Fame through the game</h3><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fame through the game">${ticks.map((v) => `<path d="M34 ${y(v)}H${W - 10}" stroke="#17262b33"/><text x="28" y="${y(v) + 5}" text-anchor="end">${v}</text>`).join('')}<text x="34" y="${H - 4}">Start</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">Turn ${n - 1}</text>${st.players.map((p, i) => { const d = T.map((r, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(r[i]).toFixed(1)}`).join(''); return `<path d="${d}" fill="none" stroke="#17262b" stroke-width="${p.color === 'white' ? 6 : 0}"/><path d="${d}" fill="none" stroke="${PLAYER[p.color]}" stroke-width="3.500" stroke-linejoin="round"/>`; }).join('')}</svg><p class="key">${st.players.map((p) => `<span>${meeple(p.color, 20)} ${esc(G.fullName(p))}</span>`).join('')}</p>`;
 }
 function results() {
   const extra = [['Turns taken', (p) => p.turns], ['Expeditions', (p) => p.trips], ['Goals reached', (p) => Object.keys(p.goals).length], ['Crew', (p) => p.crew], ['Money left', (p) => p.money]];
@@ -668,7 +672,7 @@ function results() {
   dlg.scrollTop = 0;
 }
 /** Keeps a finished game in the list of past games. */
-function keepResult() { if (st?.over) X.rememberGame({ id: st.id, at: Date.now(), players: st.players.map((p) => ({ name: p.name, fame: p.fame, color: p.color, won: st.winners.includes(p.id) })), report: guest() ? null : reportText() }); }
+function keepResult() { if (st?.over) X.rememberGame({ id: st.id, at: Date.now(), players: st.players.map((p) => ({ name: G.fullName(p), fame: p.fame, color: p.color, won: st.winners.includes(p.id) })), report: guest() ? null : reportText() }); }
 function past() {
   const all = X.pastGames();
   open('Past games', all.length ? `<ul class="past">${all.map((g, i) => `<li><b>${new Date(g.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b>${[...g.players].sort((a, b) => b.fame - a.fame).map((p) => `<span>${meeple(p.color, 20)} ${esc(p.name)} ${p.won ? 'won with ' : ''}${p.fame}</span>`).join('')}${g.report ? `<button class="btn small" data-act="oldreport" data-v="${i}">See the report</button>` : ''}</li>`).join('')}</ul><p>Kept on this device only.</p>` : '<p>Your finished games will be listed here. They’re kept on this device only.</p>');
@@ -676,7 +680,7 @@ function past() {
 const QUESTIONS = [['best', 'What did you enjoy most?'], ['worst', 'What was confusing, slow or annoying?'], ['length', 'How did the length feel?'], ['more', 'Anything else?']];
 let draft = {};
 function feedback() {
-  const where = guest() ? `Your answers go to ${esc(st.players[0].name)}, who hosted.` : host() || !net ? 'Your answers go into the report for this game.' : '';
+  const where = guest() ? `Your answers go to ${esc(st.players[0].real || st.players[0].name)}, who hosted.` : host() || !net ? 'Your answers go into the report for this game.' : '';
   open('How was your game?', `<fieldset class="rate"><legend>Overall</legend>${['Not for me', 'It was OK', 'I liked it', 'I loved it'].map((r) => `<label><input type="radio" name="rating" value="${r}" ${draft.rating === r ? 'checked' : ''}><span>${r}</span></label>`).join('')}</fieldset>${QUESTIONS.map(([k, q]) => `<label class="q">${q}<textarea data-q="${k}" maxlength="1000">${esc(draft[k] ?? '')}</textarea></label>`).join('')}<p>${where}</p><p id="said" role="status"></p>`, '<button class="btn main" data-act="sendfeedback">Send feedback</button>');
 }
 async function sendFeedback() {
@@ -694,7 +698,7 @@ async function sendFeedback() {
 function reportText() {
   const S = st.S, ch = EDITABLE.flatMap((g) => g[1]).filter(([k]) => JSON.stringify(getPath(S, k)) !== JSON.stringify(getPath(DEFAULTS, k)));
   return [`${GAME_NAME} playtest, ${st.over ? 'finished' : 'in progress'}, ${net ? 'online ' : ''}game ${st.seed ?? st.id}`, ch.length ? `Changed numbers: ${ch.map(([k, t]) => `${t} ${getPath(S, k)}`).join('; ')}` : 'Numbers: as drafted',
-    ...st.players.map((p) => `${p.name}${p.bot ? ` (computer, ${p.lean})` : ' (person)'}: ${p.fame} fame [${Object.entries(p.src).filter((x) => x[1]).map(([k, v]) => `${k} ${v}`).join(', ')}], ${p.turns} turns, ${p.trips} expeditions, goals ${Object.entries(p.goals).map(([d, n]) => `${d} ${ord(n)}`).join(', ') || 'none'}, skills ${SKILLS.map((k) => p.skills[k]).join('/')}, ${p.crew} crew, ship ${p.ship ? card(p.ship).name : 'first'}, ${p.tech.map((r) => card(r).name).join(', ') || 'no technology'}`),
+    ...st.players.map((p) => `${G.fullName(p)}${p.bot ? ` (computer, ${p.lean})` : ' (person)'}: ${p.fame} fame [${Object.entries(p.src).filter((x) => x[1]).map(([k, v]) => `${k} ${v}`).join(', ')}], ${p.turns} turns, ${p.trips} expeditions, goals ${Object.entries(p.goals).map(([d, n]) => `${d} ${ord(n)}`).join(', ') || 'none'}, skills ${SKILLS.map((k) => p.skills[k]).join('/')}, ${p.crew} crew, ship ${p.ship ? card(p.ship).name : 'first'}, ${p.tech.map((r) => card(r).name).join(', ') || 'no technology'}`),
     ...(notes.length ? ['Notes:', ...notes.map((n) => `- Turn ${n.turn} (${n.where}, ${n.fame} fame): ${n.text}`)] : []), ...((l) => (l.length ? ['From friends:', ...l.map((f) => `- ${f.name}${f.kind === 'note' ? `, turn ${f.turn} (${f.where})` : ', feedback'}: ${f.text}`)] : []))((net?.friends ?? []).filter((f) => f.gid === net.table?.gid))].join('\n');
 }
 function showReport(text = reportText()) { open('Report to copy', `<p>Paste this into the project chat, and Claude can read it.</p><textarea id="rep" readonly>${esc(text)}</textarea>`, '<button class="btn main" data-act="copy">Copy</button>'); }
@@ -704,7 +708,7 @@ function menu() {
   <div class="row"><b>Sounds:</b>${seg('sound', 0, [['on', 'On'], ['off', 'Off']], prefs.sound ? 'on' : 'off')}</div>
   <div class="pick">${row('help', 'How to play')}${row('tour', 'Take the tour')}${host() ? row('invite', 'Send the invitation again', 'Friends who drop out can use the same link to come back') : ''}${guest() ? '' : row('report', 'Copy a report', `The scores so far, any changed numbers and ${net ? 'everyone’s' : 'your'} notes`)}${net ? '' : row('numbers', 'Change the numbers', 'For your next game')}${host() && !st.over && st.ending === null ? row('early', 'End the game early', 'Players on the ice finish their expeditions, then the most fame wins') : ''}${guest() ? row('quit', 'Leave the table', 'The computer takes over your seat. You can come back with the same link') : host() ? row('quit', 'Close the table', st.over ? '' : 'The game is saved, so you can carry on within a day') : row('leave', 'Leave this game', 'It is saved, so you can carry on later')}</div>`);
 }
-function noteDialog() { open('Add a note', `<p>What felt good, bad or confusing? ${guest() ? `Your notes go to ${esc(st.players[0].name)}, with the turn you were on.` : 'Notes are saved with the turn you were on, and go into the report.'}</p><textarea id="note"></textarea>${notes.length ? `<ul>${notes.map((n) => `<li>Turn ${n.turn}: ${esc(n.text)}</li>`).join('')}</ul>` : ''}`, '<button class="btn main" data-act="savenote">Save the note</button>'); $('#note').focus(); }
+function noteDialog() { open('Add a note', `<p>What felt good, bad or confusing? ${guest() ? `Your notes go to ${esc(st.players[0].real || st.players[0].name)}, with the turn you were on.` : 'Notes are saved with the turn you were on, and go into the report.'}</p><textarea id="note"></textarea>${notes.length ? `<ul>${notes.map((n) => `<li>Turn ${n.turn}: ${esc(n.text)}</li>`).join('')}</ul>` : ''}`, '<button class="btn main" data-act="savenote">Save the note</button>'); $('#note').focus(); }
 function numbersDialog() {
   const S = settings();
   open('Change the numbers', `<p>These apply to your next new game. Lists go left to right, with commas.</p>${EDITABLE.map(([h, rows]) => `<h3>${h}</h3><div class="nums">${rows.map(([k, t]) => { const v = getPath(S, k); return `<label><span>${t}</span><input id="n-${k.replace('.', '-')}" data-num="${k}" value="${[v].flat().join(', ')}" inputmode="${Array.isArray(v) ? 'text' : 'numeric'}" class="${k in numbers ? 'ch' : ''}"></label>`; }).join('')}</div>`).join('')}`, '<button class="btn" data-act="resetnums">Put them all back</button><button class="btn main" data-act="savenums">Save</button>');
