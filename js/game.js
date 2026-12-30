@@ -88,6 +88,7 @@ export function createGame({ seed, players, settings }) {
   st.ice = Object.fromEntries(ICE_SPOTS.map((k) => [k, []]));
   st.turn = nextInt(rng, players.length);
   st.first = st.turn;
+  for (const p of st.players) { const seat = (p.id - st.first + st.players.length) % st.players.length; p.money += S.seatMoney?.[seat] ?? 0; supply(st, p, S.seatSupplies?.[seat] ?? 0); }
   st.pending = { player: st.turn, kind: 'turn' };
   log(st, null, `${st.players[st.turn].name} goes first.`);
   return st;
@@ -97,7 +98,7 @@ function fillPromises(st) {
   const Q = st.promises;
   while (Q.row.length < 4) { if (!Q.deck.length) Q.deck = shuffle(Q.discard.splice(0), st.rng); if (!Q.deck.length) return; Q.row.push(Q.deck.pop()); }
 }
-export const promisePay = (st, q, p) => { const [fameWon, money, lost] = st.S.promisePay[['', 'modest', 'solid', 'bold'][q.size]], x = (p && power(p, 'promiseTimes')) || 1; return { fame: Math.round(fameWon * x), money, lost: Math.round(lost * x) }; };
+export const promisePay = (st, q, p) => { const [fameWon, money, lost] = st.S.promisePay[['', 'modest', 'solid', 'bold'][q.size]], x = (p && power(p, 'promiseTimes')) || 1; return { fame: Math.round(fameWon * x), money: p && power(p, 'promiseNoMoney') ? 0 : money, lost: Math.round(lost * x) }; };
 /** Why this promise can't be made for a voyage to this map, or null. */
 export const promiseNo = (st, q, d) => (q.map && q.map !== d ? `For the ${MAPS[q.map].name} only.` : q.record && st.record[d] >= MAPS[d].nodes[goalOf[d]].n ? 'Nobody can go further on that map.' : null);
 /** Has this player already done what they promised on this voyage? */

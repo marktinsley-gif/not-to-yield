@@ -8,6 +8,8 @@ export const DEFAULTS = {
   // Starting position
   startMoney: 5,
   startSupplies: 2,
+  seatMoney: [0, 0, 0, 0], // extra starting money for the player who goes first, second, third and fourth
+  seatSupplies: [0, 0, 0, 0], // and extra supplies
   startCrew: 4,
   startShip: 4,
   maxCrew: 8,

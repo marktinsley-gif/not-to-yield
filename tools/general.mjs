@@ -32,7 +32,7 @@ if (!isMainThread) {
   });
 } else {
   const runs = JSON.parse(process.argv[2]), jobs = [];
-  for (let s = 1; s <= Math.max(...runs.map((r) => r.n)); s++) for (const run of runs) if (s <= run.n && (!run.only || run.only.includes(s))) jobs.push({ run, seed: s });
+  for (let s = 1 + (+process.env.FROM || 0); s <= Math.max(...runs.map((r) => r.n)); s++) for (const run of runs) if (s <= run.n && (!run.only || run.only.includes(s))) jobs.push({ run, seed: s });
   await Promise.all(Array.from({ length: cpus().length }, () => new Promise((done) => {
     const w = new Worker(new URL(import.meta.url)), go = () => (jobs.length ? w.postMessage(jobs.shift()) : (w.terminate(), done()));
     w.on('error', (e) => { throw e; });
