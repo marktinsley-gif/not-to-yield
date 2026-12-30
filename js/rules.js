@@ -104,7 +104,7 @@ const usual = (S) => Object.keys(DEFAULTS).every((k) => ['cardCopies', 'goalsToE
 
 const promiseRules = (S) => !S.promises ? '' : `    <h3>Promises to your backers</h3><p>Four promises lie face up. When you set sail you may take <b>one</b>, free, if it fits the place you are sailing to. If you do what it says on that voyage, you gain its fame and money when you come home. If you don’t, you lose a little fame, but never go below 0.</p>
     <p>${[['Modest', 'modest'], ['Solid', 'solid'], ['Bold', 'bold']].map(([n, k]) => { const [f, m, l] = S.promisePay[k]; return `<b>${n}:</b> ${f} fame and ${m} money, or lose ${l} fame.`; }).join('<br>')}</p>
-    <p>After each sailing the row is filled back up to four. If the player who sailed took no promise, the oldest one is discarded first. If the game ends while you are on the ice, a promise you have already done still pays, and one you haven’t costs nothing.</p>
+    <p>After each sailing the row is filled back up to four. If the player who sailed took no promise, the oldest one is discarded first. If the game ends while you are on the ice, a promise you have already done still pays, and one you haven’t costs nothing. The bold promises, and James Gordon Bennett’s, start in the bottom half of the deck, so they come out later.</p>
 `;
 export function rulesHtml(S) {
   const both = S.photoRule === 1, need = S.goalsToEnd, all = need === 3, goalsN = need === 1 ? 'one goal has' : all ? 'all three goals have' : 'two of the goals have';
@@ -228,7 +228,7 @@ ${promiseRules(S)}    <h3>Three destinations</h3><p>The routes split and join ag
   </section>` : ''}
 
   <section class="rl-in" id="setup"><h2>Setting up</h2>
-    <div class="rl-two"><div><h3>The board</h3>${steps('Shuffle the terrain tiles for each map and put one <b>face down</b> on every space between the landings and the goal. In the Northwest Passage, blocked tiles go only on the marked spaces.', 'Put a photo token on each photograph space.', `Shuffle the technology deck and the science deck. Deal ${prices.length} cards from each into its market.`, 'Shuffle the forecast cards and deal 4 in a row.', 'Pick the first player at random.')}</div>
+    <div class="rl-two"><div><h3>The board</h3>${steps('Shuffle the terrain tiles for each map and put one <b>face down</b> on every space between the landings and the goal. In the Northwest Passage, blocked tiles go only on the marked spaces.', 'Put a photo token on each photograph space.', `Shuffle the technology deck and the science deck. Deal ${prices.length} cards from each into its market.`, 'Shuffle the forecast cards and deal 4 in a row.', ...(S.promises ? ['Set aside the 4 bold promises and James Gordon Bennett’s. Shuffle the other 7 and deal 4 face up. Put 2 more face down as the top of the deck. Shuffle the last one with the 5 you set aside, and put them underneath.'] : []), 'Pick the first player at random.')}</div>
     <div><h3>Each player takes</h3><div class="rl-start"><span>${men(S.startCrew - 1, 'red', 30)}${meeple('red', 42)}<b>${S.startCrew} crew</b>with the captain</span><span>${icon('money', 34)}<b>${S.startMoney} money</b></span><span>${icon('supply', 34)}<b>${S.startSupplies} supplies</b></span><span>${icon('ship', 34)}<b>A first ship</b>holds ${S.startShip} supplies</span><span>${icon('training', 34)}<b>Skills at 0</b>and no fame yet</span></div><p>Everyone starts at home. All the explorers play the same way, so choose whoever you like.</p></div></div>
   </section></div>`;
 }

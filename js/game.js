@@ -70,7 +70,7 @@ export function createGame({ seed, players, settings }) {
     refill(st, deck);
   }
   st.forecast = [0, 1, 2, 3].map(() => drawForecast(st));
-  if (S.promises) { st.promises = { row: [], deck: shuffle(PROMISES.map((q) => q.id), rng), discard: [] }; fillPromises(st); st.record = { passage: 1, north: 1, south: 1 }; }
+  if (S.promises) { st.promises = { row: [], deck: promiseDeck(rng), discard: [] }; fillPromises(st); st.record = { passage: 1, north: 1, south: 1 }; }
   st.players = players.map((p, i) => ({
     id: i, name: p.name, real: p.real ?? '', who: p.who ?? p.name, color: p.color, bot: !!p.bot, lean: p.lean ?? null,
     money: S.startMoney, supplies: S.startSupplies, crew: S.startCrew, free: S.startCrew, captain: true, fresh: 0,
@@ -89,6 +89,12 @@ export function createGame({ seed, players, settings }) {
   return st;
 }
 
+/** The first deck, drawn from its end. The bold promises and Bennett's (`late`) can't come out until the other half has gone. */
+function promiseDeck(rng) {
+  const late = (q) => q.size === 3 || q.late, ids = (l) => l.map((q) => q.id);
+  const early = shuffle(ids(PROMISES.filter((q) => !late(q))), rng), half = PROMISES.length / 2;
+  return [...shuffle([...ids(PROMISES.filter(late)), ...early.slice(half)], rng), ...early.slice(0, half)];
+}
 function fillPromises(st) {
   const Q = st.promises;
   while (Q.row.length < 4) { if (!Q.deck.length) Q.deck = shuffle(Q.discard.splice(0), st.rng); if (!Q.deck.length) return; Q.row.push(Q.deck.pop()); }
