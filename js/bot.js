@@ -2,6 +2,7 @@
 // using only what a person at the table could see (never other hands or hidden tiles).
 import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, playedBefore, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, promisePay, promiseNo, promiseKept, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, canMarchAgain, freeStart } from './game.js';
 import { promise, isKept, freshTrack } from './promises.js';
+import { power } from './powers.js';
 import { nextFloat } from './rng.js';
 
 export const WEIGHTS = {
@@ -74,9 +75,14 @@ function plan(st, p, v, W, pushes, foods) {
   const endValue = ends ? Math.max(-10, Math.min(8, lead * W.finish)) * Math.max(0, Math.min(1, (130 - rounds) / 50)) + Math.max(0, rounds - 110) * 0.3 : 0;
   const sci = p.hand.filter((r) => card(r).deck === 'sci' && canResearch(p, card(r)) && !playedBefore(st.S, p, card(r))).filter((r, i, l) => !st.S.uniqueScience || l.findIndex((x) => card(x).id === card(r).id) === i);
   let best = { value: -1e9 }, reach = 0;
-  const Q = v.promise ? promise[v.promise] : null, T0 = v.track, won = Q ? promiseWorth(st, Q, W) : 0, lost = Q ? Math.min(promisePay(st, Q).lost, p.fame) : 0;
-  const stopsAt = (k, prefix) => {
-    const out = [];
+  const Q = v.promise ? promise[v.promise] : null, T0 = v.track, won = Q ? promiseWorth(st, Q, W, p) : 0, lost = Q ? Math.min(promisePay(st, Q, p).lost, p.fame) : 0;
+  // What the first science card and the first photograph of a voyage gain from an explorer's power, and the chance that a hidden tile is an obstacle.
+  const extraSci = v.scienceDone ? 0 : power(p, 'firstScience'), extraPhoto = v.photoDone ? 0 : power(p, 'firstPhoto') * (S.photoRule === 1 ? 1 + S.photoMoneyTimes * W.money * 0.7 * (1 - late) : 1) * W.photo;
+  const chance = Object.entries(mix).reduce((a, [k, n]) => a + (extraFor(st, p, k) > 0 ? n / tot : 0), 0);
+  const known = {};
+  const stopsAt = (k, prefix) => (known[k] ??= findStops(k)).map((s) => ({ ...s, i: prefix }));
+  const findStops = (k) => {
+    const out = [], prefix = 0;
     if (nodes[k].site) for (const r of sci) {
       const c = card(r);
       if (siteFits(c, v.dest, k)) out.push({ kind: 'research', card: r, at: k, i: prefix, gain: (c.fame + setHope(p, c, S)) * (W.scienceCards ?? 1) });
@@ -86,18 +92,19 @@ function plan(st, p, v, W, pushes, foods) {
     return out;
   };
   for (const path of onward(v.dest, v.at)) {
-    let need = 0, free = v.primus, freeLeft = sledge, depotFame = 0, peakRisk = 0;
+    let need = 0, free = v.primus, freeLeft = sledge, depotFame = 0, peakRisk = 0, ease = v.eased ? 0 : Math.min(1, power(p, 'obstacles'));
     const stops = stopsAt(v.at, 0);
     for (let i = 0; i <= path.length; i++) {
       if (i > 0) {
         const k = path[i - 1], tile = m.tiles[k], shown = m.shown[k];
         if (shown && tile === 'blocked' && !shipIs(p, 'gjoa')) break;
         const own = m.depots[k];
-        let c = 1 + (tile ? (shown ? extraFor(st, p, tile) : hiddenExtra) : 0) + (i === 1 && v.heavy ? 1 : 0);
+        let c = 1 + (tile ? (shown ? extraFor(st, p, tile) : hiddenExtra) * (1 - ease) : 0) + (i === 1 && v.heavy ? 1 : 0);
         if (!shown && MAPS[v.dest].blockable.includes(k) && !shipIs(p, 'gjoa')) peakRisk += S.blockedTiles / 6 * 2.5;
         if (own === p.id) c = 0;
         else if (free > 0) c = 0;
         else if (own !== undefined && p.fame - depotFame > 0 && c >= 1) { c = 0; depotFame++; }
+        if (ease && tile && c > 0) ease = shown ? (extraFor(st, p, tile) > 0 ? 0 : ease) : ease * (1 - chance);
         if (free > 0) free--;
         need += c;
         stops.push(...stopsAt(k, i));
@@ -138,8 +145,9 @@ function plan(st, p, v, W, pushes, foods) {
           if (left < 1) { if (!cap) continue; cap--; } else if (s.kind === 'research') r--; else if (s.kind === 'photograph') ph--; else dp--;
           // Stopping between marches of 2 or 3 spaces wastes some movement.
           const waste = speed > 1 && s.i > 0 && s.i < i && s.i % speed ? 0.6 : 0;
-          if (s.gain - waste < 0.9) continue;
-          used.add(key); chosen.push(s); value += s.gain - waste; detour += waste; room--;
+          const more = (s.kind === 'research' && !chosen.some((x) => x.kind === 'research') ? extraSci : 0) + (s.kind === 'photograph' && !chosen.some((x) => x.kind === 'photograph') ? extraPhoto : 0);
+          if (s.gain + more - waste < 0.9) continue;
+          used.add(key); chosen.push(s); value += s.gain + more - waste; detour += waste; room--;
         }
         value += Math.min(room, Math.max(0, r)) * S.readingFame * 0.95;
         if (Q) {
@@ -155,7 +163,7 @@ function plan(st, p, v, W, pushes, foods) {
   return best;
 }
 /** What keeping a promise is worth, allowing for bad luck. It fades in a very long game, or promises could put off the last goal for ever. */
-const promiseWorth = (st, q, W) => { const x = promisePay(st, q); const rounds = st.turnNo / st.players.length; return (x.fame + x.money * W.money * 0.7 * (1 - stage(st))) * 0.9 * Math.max(0, Math.min(1, (200 - rounds) / 50)); };
+const promiseWorth = (st, q, W, p) => { const x = promisePay(st, q, p); const rounds = st.turnNo / st.players.length; return (x.fame + x.money * W.money * 0.7 * (1 - stage(st))) * 0.9 * Math.max(0, Math.min(1, (200 - rounds) / 50)); };
 function setHope(p, c, S) {
   const n = FIELDS.map((f) => p.science.filter((r) => card(r).group === f).length);
   const i = FIELDS.indexOf(c.group);
@@ -214,7 +222,7 @@ function techValue(st, p, c, W, late) {
   if (repeats(p, c) || (p.hand.filter((r) => card(r).id === c.id).length > 1)) return -5;
   let v = worth(c) * W.tech * (1 - late * 0.8);
   if (c.group === 'Ship') {
-    const holds = SHIP_HOLDS[c.id];
+    const holds = SHIP_HOLDS[c.id] + power(p, 'hold');
     v = (holds - shipCap(st, p)) * 1.5 * (1 - late * 0.7) + (c.id === 'fram' ? 1 : ['belgica', 'terra-nova'].includes(c.id) ? 2 : 0);
     if (v <= 0) return -5;
   }
@@ -267,7 +275,7 @@ function here(st, p, W) {
     return (memo[k] = Math.max(0, g) * W.chain);
   };
   const left = (k) => Math.max(0, spotCount(st, k) - st.ice[k].length);
-  return { depotGain, promise: t.promise, track: t.track, dest: t.dest, at: t.at, crew: p.free, captain: p.captain, far: t.far, first: !t.marched, primus: t.primus, heavy: t.heavy, supplies: p.supplies + tinned(p), photoLeft: left('photograph'), researchLeft: left('research'), depotLeft: left('depot') };
+  return { depotGain, scienceDone: t.scienceDone, photoDone: t.photoDone, eased: (t.eased ?? 0) >= power(p, 'obstacles'), promise: t.promise, track: t.track, dest: t.dest, at: t.at, crew: p.free, captain: p.captain, far: t.far, first: !t.marched, primus: t.primus, heavy: t.heavy, supplies: p.supplies + tinned(p), photoLeft: left('photograph'), researchLeft: left('research'), depotLeft: left('depot') };
 }
 
 function marchStep(st, p, W) {
@@ -294,7 +302,7 @@ function marchStep(st, p, W) {
     if (p.free === 0 && t.at !== g && p.supplies > 0 && t.far <= p.best[t.dest]) { const r = p.hand.find((x) => card(x).spend === 'push' && !playable(st.S, p).has(x)); if (r) return { type: 'spend', card: r }; }
     return { type: 'stop' };
   }
-  if (P.drift) { const to = NEXT[t.dest][t.at].filter((k) => MAPS[t.dest].nodes[k].n > MAPS[t.dest].nodes[t.at].n && !(st.maps[t.dest].shown[k] && st.maps[t.dest].tiles[k] === 'blocked' && !shipIs(p, 'gjoa')))[0]; return to ? { type: 'step', to } : { type: 'stop' }; }
+  if (P.drift) { const to = NEXT[t.dest][t.at].filter((k) => MAPS[t.dest].nodes[k].n > MAPS[t.dest].nodes[t.at].n && !(st.maps[t.dest].shown[k] && st.maps[t.dest].tiles[k] === 'blocked' && !shipIs(p, 'gjoa')))[0]; const c = to && stepCost(st, p, to); return to && (c.hidden ? c.min : c.cost) <= p.supplies ? { type: 'step', to } : { type: 'stop' }; }
   const v = { ...here(st, p, W), crew: p.free + 1, first: false };
   const b = plan(st, p, v, W, pu, fo);
   let path = b.path ?? [];
@@ -332,7 +340,7 @@ function onIce(st, p, W, jitter) {
   // What is left to gain, against starting the next expedition sooner.
   const secured = t.far > p.best[t.dest] ? W.level * (1 - stage(st) * 0.75) + (t.far - p.best[t.dest]) * W.progress * (p.goals[t.dest] ? 0 : 1 - stage(st) * 0.5) : 0;
   const Q = t.promise && promise[t.promise], kept = promiseKept(p);
-  const more = b.value - secured - (Q ? (kept ? promiseWorth(st, Q, W) : -Math.min(promisePay(st, Q).lost, p.fame)) : 0);
+  const more = b.value - secured - (Q ? (kept ? promiseWorth(st, Q, W, p) : -Math.min(promisePay(st, Q, p).lost, p.fame)) : 0);
   if (Q?.left && kept && more < 6) return goHomeAction(st, p, W);
   if (Q?.left && !kept && !b.path?.length && b.camps > 0 && t.far >= Q.far) return { type: 'place', spot: 'camp' };
   if (st.ending === null && t.marched && more < p.free * W.stay + jitter()) return goHomeAction(st, p, W);

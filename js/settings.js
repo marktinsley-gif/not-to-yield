@@ -53,6 +53,7 @@ export const DEFAULTS = {
   // Promises to your backers (js/promises.js): 1 to play with them. For each size: fame and money if kept, fame lost if broken
   promises: 1,
   promisePay: { modest: [2, 2, 1], solid: [4, 3, 2], bold: [6, 4, 3] },
+  powers: 0, // 1: each explorer has a starting power (js/powers.js)
   sharedEnd: 1, // 1: goals reached by anyone count towards the end; 0: one player must reach them all
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
   // The level gained for beating your personal best

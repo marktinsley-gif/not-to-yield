@@ -4,6 +4,7 @@ import { createRng, nextFloat, nextInt, shuffle } from './rng.js';
 import { MAPS } from './maps.js';
 import { CARDS } from './cards.js';
 import { DEFAULTS } from './settings.js';
+import { POWERS, power } from './powers.js';
 import { PROMISES, promise, freshTrack, isKept } from './promises.js';
 
 export { MAPS };
@@ -24,7 +25,8 @@ export const SPOT_NAMES = {
 
 const byId = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 /** Cards are held as "id" or, for a second copy, "id#2". */
-export const card = (ref) => byId[ref.split('#')[0]];
+const refs = new Map();
+export const card = (ref) => { let c = refs.get(ref); if (!c) refs.set(ref, (c = byId[ref.split('#')[0]])); return c; };
 
 export const NEXT = {}; // neighbours of each space
 for (const d of DESTS) {
@@ -79,7 +81,9 @@ export function createGame({ seed, players, settings }) {
     fame: 0, src: { goals: 0, science: 0, sets: 0, readings: 0, photos: 0, depots: 0, other: 0, ...(S.promises ? { promises: 0 } : {}) },
     ...(S.promises ? { kept: 0, broken: 0 } : {}),
     trip: null, trips: 0, turns: 0, uses: {}, reached: [],
+    ...(S.powers && POWERS[p.name] ? { power: { ...POWERS[p.name], ...(S.powers[p.name] ?? {}) } } : {}),
   }));
+  for (const p of st.players) p.supplies += power(p, 'supplies');
   st.home = Object.fromEntries(HOME_SPOTS.map((k) => [k, []]));
   st.ice = Object.fromEntries(ICE_SPOTS.map((k) => [k, []]));
   st.turn = nextInt(rng, players.length);
@@ -93,7 +97,7 @@ function fillPromises(st) {
   const Q = st.promises;
   while (Q.row.length < 4) { if (!Q.deck.length) Q.deck = shuffle(Q.discard.splice(0), st.rng); if (!Q.deck.length) return; Q.row.push(Q.deck.pop()); }
 }
-export const promisePay = (st, q) => { const [fameWon, money, lost] = st.S.promisePay[['', 'modest', 'solid', 'bold'][q.size]]; return { fame: fameWon, money, lost }; };
+export const promisePay = (st, q, p) => { const [fameWon, money, lost] = st.S.promisePay[['', 'modest', 'solid', 'bold'][q.size]], x = (p && power(p, 'promiseTimes')) || 1; return { fame: Math.round(fameWon * x), money, lost: Math.round(lost * x) }; };
 /** Why this promise can't be made for a voyage to this map, or null. */
 export const promiseNo = (st, q, d) => (q.map && q.map !== d ? `For the ${MAPS[q.map].name} only.` : q.record && st.record[d] >= MAPS[d].nodes[goalOf[d]].n ? 'Nobody can go further on that map.' : null);
 /** Has this player already done what they promised on this voyage? */
@@ -101,7 +105,7 @@ export const promiseKept = (p) => !!p.trip?.promise && isKept(promise[p.trip.pro
 /** On coming home, or for those still out when the game ends, who lose nothing. */
 function settlePromise(st, p, atEnd) {
   if (!p.trip?.promise) return;
-  const q = promise[p.trip.promise], pay = promisePay(st, q);
+  const q = promise[p.trip.promise], pay = promisePay(st, q, p);
   if (promiseKept(p)) { p.kept++; fame(p, pay.fame, 'promises'); p.money += pay.money; log(st, p.id, `keeps the promise to ${q.who.replace(/^The /, 'the ')}, for ${pay.fame} fame and ${pay.money} money.`, 'big'); }
   else if (!atEnd) { p.broken++; const was = p.fame; fame(p, -pay.lost, 'promises'); log(st, p.id, `breaks the promise to ${q.who.replace(/^The /, 'the ')}, and loses ${was - p.fame} fame.`, 'big'); }
   st.promises.discard.push(q.id);
@@ -148,11 +152,11 @@ export const SLEDGES = { 'motor-sledge': 3, 'motor-car': 2 };
 export const TINS = { 'goldners-tins': { n: 5, fame: 1 }, pemmican: { n: 3, fame: 0 } };
 export const held = (p, table) => p.tech.filter((r) => table[card(r).id]);
 export const marchExtra = (p) => count(p, 'greenland-dogs');
-export const firstExtra = (st, p, d) => count(p, 'skis') + (shipIs(p, 'roosevelt') && d === 'north' ? 2 : 0);
+export const firstExtra = (st, p, d) => power(p, 'firstMarch') + count(p, 'skis') + (shipIs(p, 'roosevelt') && d === 'north' ? 2 : 0);
 export const campGain = (st, p) => st.S.campSupplies + 2 * count(p, 'snow-houses') + (shipIs(p, 'belgica') ? 2 : 0);
 export const freeStart = (p) => 2 * count(p, 'primus-stove');
 export const shipIs = (p, id) => !!p.ship && card(p.ship).id === id;
-export const shipCap = (st, p) => (p.ship ? SHIP_HOLDS[card(p.ship).id] : st.S.startShip);
+export const shipCap = (st, p) => (p.ship ? SHIP_HOLDS[card(p.ship).id] : st.S.startShip) + power(p, 'hold');
 function supply(st, p, n) { const was = p.supplies; p.supplies = Math.max(0, Math.min(shipCap(st, p), p.supplies + n)); return p.supplies - was; }
 export const sponsorPay = (st, p) => st.S.sponsorBase + st.S.sponsorPerPublicity * p.skills.publicity + 2 * count(p, 'printing-press');
 export const photoFame = (st, p, n) => n + st.S.photoFameByPublicity[p.skills.publicity] + count(p, 'cinematograph');
@@ -219,7 +223,9 @@ export function stepCost(st, p, to) {
     return { hidden: true, cost: null, min: free ? 0 : 1 + heavy, max: free ? 0 : 1 + heavy + max, mayBlock: MAPS[t.dest].blockable.includes(to) };
   }
   if (tile === 'blocked' && !shipIs(p, 'gjoa')) return { cost: Infinity, blocked: true };
-  return { cost: free ? 0 : 1 + heavy + (tile ? extraFor(st, p, tile) : 0), tile, other };
+  const extra = tile ? extraFor(st, p, tile) : 0;
+  const eased = !free && extra > 0 && (t.eased ?? 0) < power(p, 'obstacles');
+  return { cost: free ? 0 : 1 + heavy + (eased ? 0 : extra), tile, other, eased };
 }
 
 /** @returns {object} the next state */
@@ -357,7 +363,7 @@ function place(st, p, a) {
       const c = card(a.card);
       p.hand.splice(p.hand.indexOf(a.card), 1);
       p.science.push(a.card);
-      const bonus = (shipIs(p, 'discovery') || shipIs(p, 'terra-nova')) && !t.scienceDone ? 2 : 0;
+      const bonus = ((shipIs(p, 'discovery') || shipIs(p, 'terra-nova')) && !t.scienceDone ? 2 : 0) + (t.scienceDone ? 0 : power(p, 'firstScience'));
       t.scienceDone = true;
       if (t.track) t.track.science++;
       fame(p, c.fame + bonus, 'science');
@@ -372,7 +378,7 @@ function place(st, p, a) {
       if (fx(c) === 'rae-strait' && Object.keys(m.tiles).some((k) => !m.shown[k])) { st.pending = { player: p.id, kind: 'reveal' }; return; }
       break;
     }
-    case 'photograph': { if (t.track) t.track.photos++; const n = m.photos[t.at], f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); (p.album ??= []).push({ d: t.dest, k: t.at }); delete m.photos[t.at]; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
+    case 'photograph': { if (t.track) t.track.photos++; const n = m.photos[t.at] + (t.photoDone ? 0 : power(p, 'firstPhoto')), f = S.photoRule === 2 ? photoFame(st, p, n) : 0; p.photos.push({ n, where: placeName(t.dest, t.at), d: t.dest, k: t.at }); (p.album ??= []).push({ d: t.dest, k: t.at }); delete m.photos[t.at]; if (power(p, 'firstPhoto')) t.photoDone = true; if (f) fame(p, f, 'photos'); log(st, p.id, `photographs ${placeName(t.dest, t.at)}${f ? ` for ${f} fame` : ''}.`); break; }
     case 'depot': {
       m.depots[t.at] = p.id;
       const got = has(p, 'soldered-fuel-cans') ? supply(st, p, 2) : 0;
@@ -446,6 +452,7 @@ function marching(st, p, a) {
   if (viaDepot) { const o = st.players[c.other]; fame(p, -st.S.depotFame, 'depots'); fame(o, st.S.depotFame, 'depots'); log(st, p.id, `uses ${o.name}’s depot and gives ${o.name} ${st.S.depotFame} fame.`); }
   if (P.freeSteps && c.depot !== 'own' && !viaDepot) P.freeSteps--;
   if (t.primus) t.primus--;
+  if (c.eased && !viaDepot) t.eased = (t.eased ?? 0) + 1;
   t.heavy = false;
   t.at = a.to;
   t.spaces++;
