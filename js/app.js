@@ -339,7 +339,7 @@ function renderAct() {
 }
 const WX = { fair: 'Fair +1', calm: 'Calm', storm: 'Storm −1', ice: 'Heavy ice' };
 const forecast = () => `<div class="mk"><h3>Forecast for the next four sailings</h3><table class="fc"><thead><tr><td></td>${['Next', '2nd', '3rd', '4th'].map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${['north', 'passage', 'south'].map((d) => `<tr><th>${MAPS[d].name}</th>${st.forecast.map((f) => `<td class="${f[d] === 'ice' ? 'w-ice' : f[d]}">${WX[f[d]]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-// ---------- promises to your backers (only when the setting is on) ----------
+// ---------- promises to your backers (when the setting is on) ----------
 const payText = (q) => { const x = G.promisePay(st, q); return `<span class="pay"><b>${icon('fame', 17)}${x.fame}</b><b>${icon('money', 17)}${x.money}</b><i>or lose ${x.lost} fame</i></span>`; };
 const mapTag = (q) => (q.map ? `<span class="fld">${icon(q.map === 'passage' ? 'pass' : q.map, 18)}</span>${MAPS[q.map].name}` : 'Any map');
 const promiseCard = (id, o = {}) => { const q = promise[id]; return `<button class="prom s${q.size}" data-act="${o.set ? 'set' : 'promise'}" ${o.set ? `data-k="promise" aria-pressed="${!!o.on}"` : ''} data-v="${id}" ${o.no ? 'disabled' : ''}><img src="img/cards/${q.art}.jpg" alt=""><span><b>${esc(q.who)}</b><span>${q.text}</span>${o.note ? `<em>${o.note}</em>` : ''}<small>${mapTag(q)}, ${SIZES[q.size].toLowerCase()}</small>${payText(q)}</span></button>`; };

@@ -26,7 +26,7 @@ if (LEN !== '0') await host.click(`[data-k=length][data-v="${LEN}"]`); await sho
 await host.click('[data-act=deal]');
 const game = (p) => p.waitForFunction(() => window.__test?.st?.players, null, { timeout: 60000 });
 await Promise.all([host, ann, bob].map(game));
-const seen = await ann.evaluate(() => { const t = window.__test, s = t.st; return { me: t.me, seed: s.seed, rng: s.rng, decks: s.tech.deck.length + s.sci.deck.length, tiles: [...new Set(Object.values(s.maps).flatMap((m) => Object.keys(m.tiles).filter((k) => !m.shown[k]).map((k) => m.tiles[k])))] }; });
+const seen = await ann.evaluate(() => { const t = window.__test, s = t.st; return { me: t.me, seed: s.seed, rng: s.rng, decks: s.tech.deck.length + s.sci.deck.length + s.promises.deck.length + s.promises.discard.length, tiles: [...new Set(Object.values(s.maps).flatMap((m) => Object.keys(m.tiles).filter((k) => !m.shown[k]).map((k) => m.tiles[k])))] }; });
 check(seen.seed === null && seen.rng === null && seen.decks === 0 && seen.tiles.join() === 'hidden', `a friend’s device isn’t told what is hidden: ${JSON.stringify(seen)}`);
 check((await host.evaluate(() => window.__test.st.players[0].real)) === 'Hobst’y', 'names can’t carry HTML');
 const st = (p) => p.evaluate(() => { const t = window.__test, s = t.st; return s && { n: t.net.n ?? t.net.table?.n, turn: s.turnNo, over: s.over, fame: s.players.map((x) => x.fame).join(), pending: s.pending.player, away: t.net.table?.seats.map((x) => x.away).join() }; });
@@ -48,6 +48,7 @@ await host.waitForFunction(() => window.__test.net.table.seats.filter((x) => x.i
 await ann.evaluate(() => document.querySelector('[data-act=note]').click()); await ann.fill('#note', 'Too <b>many</b> blizzards'); await ann.click('[data-act=savenote]');
 await ann.evaluate(() => (window.__stop = 0)); await bob.evaluate(() => (window.__stop = 0)); await drive(host);
 s = await until((x) => x.over, 400000); await host.waitForTimeout(1200); const all = [s, await st(ann), await st(bob)]; check(all.every((x) => x.over && x.fame === s.fame), `the game ends the same on every screen: ${s.fame}, ${s.turn} turns`);
+const prom = await host.evaluate(() => window.__test.st.players.map((p) => p.kept + p.broken)); check(prom[1] > 0 && prom[2] > 0, `friends’ promises reach the host: ${prom}`);
 log('moves', await Promise.all([host, ann, bob].map((p) => p.evaluate(() => [window.__n, window.__leak, window.__err ?? null]))));
 check(!(await Promise.all([ann, bob].map((p) => p.evaluate(() => window.__leak)))).some(Boolean), 'nobody’s hand is ever sent to another player');
 await shot(host, 'results'); await shot(ann, 'resultsphone');

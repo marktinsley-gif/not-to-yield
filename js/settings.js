@@ -50,7 +50,7 @@ export const DEFAULTS = {
   goals: { passage: [28, 18, 12, 8], north: [40, 26, 16, 10], south: [52, 34, 22, 14] },
   goalsToEnd: 3,
   // Promises to your backers (js/promises.js): 1 to play with them. For each size: fame and money if kept, fame lost if broken
-  promises: 0,
+  promises: 1,
   promisePay: { modest: [2, 2, 1], solid: [4, 3, 2], bold: [6, 4, 3] },
   sharedEnd: 1, // 1: goals reached by anyone count towards the end; 0: one player must reach them all
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit

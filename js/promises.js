@@ -1,4 +1,4 @@
-// Promises to your backers, an experiment: off unless the setting `promises` is 1.
+// Promises to your backers, played when the setting `promises` is 1.
 // Four lie face up. A player may take one when setting sail, and settles it on coming home.
 // size: 1 modest, 2 solid, 3 bold (see promisePay in settings.js). art borrows a card's picture for now.
 export const PROMISES = [
