@@ -22,7 +22,7 @@ const join = async (p, name) => { await p.goto(link); await p.fill('#name', name
 await join(ann, 'Ann'); await join(bob, 'Bob');
 await host.waitForFunction(() => /Ann/.test(document.querySelector('.seats').textContent) && /Bob/.test(document.querySelector('.seats').textContent));
 await host.reload(); await host.waitForFunction(() => /Ann/.test(document.querySelector('.seats')?.textContent) && /Bob/.test(document.querySelector('.seats').textContent), null, { timeout: 120000 }); check(true, 'the lobby survives the host reloading');
-if (LEN !== '0') await host.click(`[data-k=length][data-v="${LEN}"]`); await shot(host, 'lobby'); await shot(ann, 'lobbyphone');
+if (LEN !== '0') await host.click(`[data-k=length][data-v="${LEN}"]`); if (process.env.POWERS) { await host.click('[data-k=powers][data-v="1"]'); await ann.waitForFunction(() => /Yours, as/.test(document.querySelector('.setup').textContent)); } await shot(host, 'lobby'); await shot(ann, 'lobbyphone');
 await host.click('[data-act=deal]');
 const game = (p) => p.waitForFunction(() => window.__test?.st?.players, null, { timeout: 60000 });
 await Promise.all([host, ann, bob].map(game));

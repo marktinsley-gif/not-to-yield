@@ -294,3 +294,5 @@ dialog.news{background:#efe5cd;width:min(760px,calc(100vw - 20px))}.news .foot{b
 .choose .who button,.choose .btn:not(.dark),.setup .btn:not(.dark),.setup .seg button{color:var(--ink)}.setup .seg button[aria-pressed=true]{background:var(--go)}.setup .warn,.setup .seats{color:var(--ink)}.setup .seats .btn{color:var(--ink)}
 .choose .join{align-items:end;flex-wrap:nowrap}.choose .join .name{flex:1;font-size:16px}.choose .join .btn{min-height:50px}.then:not(:has(.join)){position:sticky;bottom:0;padding:10px 0;background:#0a343c}
 @media(max-width:699px) and (max-height:760px){.choose .who img{aspect-ratio:5/4}.choose h1{font-size:28px}.choose .panel{padding-top:12px;gap:11px}}
+
+.power{line-height:1.4}.powers{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.powers small{flex:1 1 300px;font-size:15px}.choose .seg button{color:var(--ink)}.choose .seg button[aria-pressed=true]{background:var(--go)}

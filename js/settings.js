@@ -7,9 +7,8 @@ export const GAME_SUBTITLE = 'An Age of Polar Exploration';
 export const DEFAULTS = {
   // Starting position
   startMoney: 5,
+  seatMoney: [0, 1, 2, 3], // extra starting money for whoever goes first, second, third and fourth, to make up for the turn order
   startSupplies: 2,
-  seatMoney: [0, 0, 0, 0], // extra starting money for the player who goes first, second, third and fourth
-  seatSupplies: [0, 0, 0, 0], // and extra supplies
   startCrew: 4,
   startShip: 4,
   maxCrew: 8,
@@ -55,7 +54,7 @@ export const DEFAULTS = {
   // Promises to your backers (js/promises.js): 1 to play with them. For each size: fame and money if kept, fame lost if broken
   promises: 1,
   promisePay: { modest: [2, 2, 1], solid: [4, 3, 2], bold: [6, 4, 3] },
-  powers: 0, // 1: each explorer has a starting power (js/powers.js)
+  powers: 0, // 1: each explorer has a starting power (js/powers.js); chosen when setting up a game
   sharedEnd: 1, // 1: goals reached by anyone count towards the end; 0: one player must reach them all
   turnLimit: 0, // a shorter game: it ends once everyone has had this many turns; 0 for no limit
   // The level gained for beating your personal best
@@ -66,7 +65,7 @@ export const DEFAULTS = {
 /** What the Numbers screen shows: [heading, [[path, label], ...]]. */
 export const EDITABLE = [
   ['Starting position', [
-    ['startMoney', 'Money'], ['startSupplies', 'Supplies'], ['startCrew', 'Crew, with the captain'], ['startShip', 'Supplies the first ship holds'],
+    ['startMoney', 'Money'], ['seatMoney', 'Extra money, first player to fourth'], ['startSupplies', 'Supplies'], ['startCrew', 'Crew, with the captain'], ['startShip', 'Supplies the first ship holds'],
     ['maxCrew', 'Most crew you can have'], ['handLimit', 'Hand limit'], ['cardCopies', 'Copies of each card at the start'],
   ]],
   ['Spots at home', [

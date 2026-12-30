@@ -11,6 +11,7 @@ import { newspaper } from './paper.js';
 import { PHOTOS } from './photos.js';
 import { resultPicture, resultWords } from './share.js';
 import { EXPLORER_INFO } from './explorers.js';
+import { POWER_TEXT, powerReady } from './powers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
 import { rulesHtml } from './rules.js';
@@ -54,7 +55,7 @@ setTimeout(() => { for (const k in PHOTOS) new Image().src = `img/photos/${k}.jp
 
 // ---------- start screen ----------
 const face = (n, big) => (EXPLORER_INFO[n].art ? `<img src="img/explorers/${EXPLORER_INFO[n].art}" alt="${big ? `Portrait of ${EXPLORER_INFO[n].full}` : ''}" width="480" height="600">` : `<span class="noface" aria-hidden="true">${EXPLORER_INFO[n].full.split(' ').map((w) => w[0]).join('')}</span>`);
-const whoCard = () => { const x = EXPLORER_INFO[prefs.who] ?? EXPLORER_INFO.Amundsen; return `<b>${x.full}</b><i>${x.life}</i><p>${x.bio}</p>${x.credit ? `<small>${x.credit}</small>` : ''}`; };
+const whoCard = () => { const x = EXPLORER_INFO[prefs.who] ?? EXPLORER_INFO.Amundsen; const w = mode === 'bots' ? (prefs.powers ? 'Starting power:' : '') : 'If you play with starting powers:'; return `<b>${x.full}</b><i>${x.life}</i>${w ? `<p class="power"><strong>${w}</strong> ${POWER_TEXT[prefs.who] ?? POWER_TEXT.Amundsen}</p>` : ''}<p>${x.bio}</p>${x.credit ? `<small>${x.credit}</small>` : ''}`; };
 const whoPick = () => `<div class="who">${EXPLORERS.map((n) => `<button data-act="who" data-v="${n}" aria-pressed="${prefs.who === n}">${face(n)}<span>${n}</span></button>`).join('')}</div><div class="bio" aria-live="polite">${whoCard()}</div>`;
 const nameBox = () => `<label class="name first">What’s your name?<input id="name" value="${esc(prefs.name)}" maxlength="16" autocomplete="off" data-keep></label>`;
 const CREDITS = 'Most card pictures were made with AI. The ones worked up from expedition photographs carry a credit on the enlarged card. The ship on the title screen is the Terra Nova, from a photograph by Herbert Ponting, The Great White South, 1923. The pictures at the photograph spots are period photographs and prints, not AI. Map relief: Copernicus WorldDEM-90, © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under Copernicus by the European Union and ESA. Coastlines: Natural Earth.';
@@ -77,10 +78,12 @@ let mode = null; // what the explorer screen leads to
 function choose(m, back) {
   if (!back) { if (!takeName()) return; history.pushState({ choose: m }, ''); }
   mode = m; document.body.dataset.screen = 'start';
-  $('#app').innerHTML = `<div class="start choose"><div class="panel"><div class="top"><h1>Choose your explorer</h1><button class="btn dark small" data-act="back">Back</button></div>${whoPick()}<div class="then">${m === 'friends' ? `<button class="big main" data-act="host">Host a table</button><p>Your friends join with a link or a code, each on their own phone or computer. The computer plays any empty seats.</p>
+  $('#app').innerHTML = `<div class="start choose"><div class="panel"><div class="top"><h1>Choose your explorer</h1><button class="btn dark small" data-act="back">Back</button></div>${m === 'bots' ? `<div class="powers"><b>Starting powers</b>${seg('powers', 0, POWERS_ON, prefs.powers ? 1 : 0)}<small>${powersText()}</small></div>` : ''}${whoPick()}<div class="then">${m === 'friends' ? `<button class="big main" data-act="host">Host a table</button><p>Your friends join with a link or a code, each on their own phone or computer. The computer plays any empty seats.</p>
   <div class="join"><label class="name">Or join a friend’s table<input id="code" placeholder="Table code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="btn" data-act="joincode">Join</button></div>` : `<button class="big main" data-act="${m === 'join' ? 'joinlink' : 'new'}" data-v="${m === 'join' ? invited() : ''}">${goAs()}</button>`}</div></div></div>`;
   scrollTo(0, 0);
 }
+const POWERS_ON = [[0, 'Off'], [1, 'On']];
+const powersText = () => 'On gives every explorer one small advantage. Off is simpler for a first game.';
 const goAs = () => `${mode === 'join' ? 'Join' : 'Set off'} as ${prefs.who}`;
 window.addEventListener('popstate', (e) => { if (st || net || document.body.dataset.screen !== 'start') return; if (e.state?.choose && prefs.name) choose(e.state.choose, true); else startScreen(); });
 
@@ -99,9 +102,10 @@ function lobby() {
   const you = t ? 0 : net.you, players = seats.filter((s) => s.kind !== 'empty').length;
   page(`<h2>${t ? 'Your table is open' : `You’re at ${esc(seats[0].name)}’s table`}</h2>${t ? `<p>Send your friends the invitation. The link brings them straight here.</p><div class="codebox"><span>Table code</span><b class="code">${code}</b></div><div class="row"><button class="btn main" data-act="invite">Send the invitation</button><button class="btn" data-act="copylink">Copy the link</button></div>` : '<p>The game starts when the host is ready. Keep this page open.</p>'}
   ${up ? '' : '<p class="warn">Reconnecting…</p>'}<ul class="seats">${seats.map((s, i) => seatRow(s, i, i === you, !!t)).join('')}</ul>
-  ${t ? `<h3>Length</h3>${seg('length', 0, LENGTHS, t.length)}<p>${lengthText(t.length)} You can also end a game early from the menu.</p>` : `<p>${lengthText(net.length)}</p>`}
+  ${t ? `<h3>Length</h3>${seg('length', 0, LENGTHS, t.length)}<p>${lengthText(t.length)} You can also end a game early from the menu.</p><h3>Starting powers</h3>${seg('powers', 0, POWERS_ON, t.powers ? 1 : 0)}<p>${t.powers ? yours(seats[you]) : powersText()}</p>` : `<p>${lengthText(net.length)}</p><p>${net.powers ? yours(seats[you]) : 'The host has starting powers turned off.'}</p>`}
   <div class="row">${t ? `<button class="btn main big-btn" data-act="deal" ${players < 2 ? 'disabled' : ''}>Start the game</button>` : ''}<button class="btn" data-act="help">How to play</button><button class="btn" data-act="quit">${t ? 'Close the table' : 'Leave the table'}</button></div>`);
 }
+const yours = (s) => `Every explorer has a starting power. <b>Yours, as ${s.who}:</b> ${POWER_TEXT[s.who] ?? ''}`;
 const hostHooks = {
   explorers: EXPLORERS,
   change(seats) { if (!host()) return; if (seats) { save(); publish(); } if (net.table.started && st) { render(); tick(); } else lobby(); },
@@ -136,7 +140,7 @@ async function openTable(table, reopening) {
   if (!table.started) lobby();
   return true;
 }
-function hostTable() { if (!takeName()) return; net = null; notes = []; openTable(HostTable.fresh(makeCode(), { name: prefs.name, who: prefs.who }, hostHooks), false); }
+function hostTable() { if (!takeName()) return; net = null; notes = []; const t = HostTable.fresh(makeCode(), { name: prefs.name, who: prefs.who }, hostHooks); t.powers = prefs.powers ? 1 : 0; openTable(t, false); }
 async function reopenTable() {
   const h = openHosted(); if (!h) return startScreen();
   net = { friends: h.friends ?? [] };
@@ -147,7 +151,7 @@ function deal() {
   const t = net.table, seed = randomSeed(), leans = Object.keys(LEANS), free = EXPLORERS.filter((n) => !t.seats.some((s) => s.who === n));
   t.seats = t.seats.filter((s) => s.kind !== 'empty');
   t.seats.forEach((s, i) => { if (s.kind === 'bot') { s.who = free.splice(Math.floor(Math.random() * free.length), 1)[0]; s.name = t.freeName(s.who, i); s.lean = leans[(seed + i) % leans.length]; } });
-  st = G.createGame({ seed, players: t.seats.map((s, i) => ({ name: s.who, real: s.kind === 'bot' ? '' : s.name, who: s.who, color: COLORS[i], bot: s.kind === 'bot', lean: s.lean })), settings: { ...settings(), turnLimit: t.length } });
+  st = G.createGame({ seed, players: t.seats.map((s, i) => ({ name: s.who, real: s.kind === 'bot' ? '' : s.name, who: s.who, color: COLORS[i], bot: s.kind === 'bot', lean: s.lean })), settings: { ...settings(), turnLimit: t.length, powers: t.powers ? 1 : 0 } });
   t.started = true; t.gid = randomId(); t.n = 0; st.id = t.gid;
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   save(); publish(); begin();
@@ -183,7 +187,7 @@ function fromHost(m) {
     Object.assign(net, { old: m.t === 'old', full: m.t === 'full', closedByHost: m.t === 'closed', started: !!m.started, seats: null }); flag.set(null); st = null; close(); net.room.close(); return lobby();
   }
   if (m.t === 'no') { net.waiting = false; return toast(String(m.why).slice(0, 200)); }
-  if (m.t === 'lobby') { Object.assign(net, { seats: m.seats, you: m.you, length: m.length, gid: null, n: -1, waiting: false }); return lobby(); }
+  if (m.t === 'lobby') { Object.assign(net, { seats: m.seats, you: m.you, length: m.length, powers: m.powers, gid: null, n: -1, waiting: false }); return lobby(); }
   if (m.t !== 'game' || !m.st?.players) return;
   const fresh = m.g !== net.gid, before = fresh ? null : st, moved = m.n !== net.n;
   Object.assign(net, { seats: m.seats, you: m.you, gid: m.g, n: m.n, back: m.back, waiting: false });
@@ -224,7 +228,7 @@ function newGame() {
   const r = createRng(seed + 1), pick = () => others.splice(Math.floor((r.s = (r.s * 1103515245 + 12345) >>> 0) / 4294967296 * others.length), 1)[0];
   const leans = Object.keys(LEANS);
   const players = [{ name: prefs.who, real: prefs.name, color: 'red' }, ...[1, 2, 3].map((i) => ({ name: pick(), color: COLORS[i], bot: true, lean: leans[(seed + i) % leans.length] }))];
-  net = null; st = G.createGame({ seed, players, settings: settings() }); st.id = randomId();
+  net = null; st = G.createGame({ seed, players, settings: { ...settings(), powers: prefs.powers ? 1 : 0 } }); st.id = randomId();
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
   begin();
 }
@@ -349,7 +353,7 @@ function renderAct() {
 const WX = { fair: 'Fair +1', calm: 'Calm', storm: 'Storm −1', ice: 'Heavy ice' };
 const forecast = () => `<div class="mk"><h3>Forecast for the next four sailings</h3><table class="fc"><thead><tr><td></td>${['Next', '2nd', '3rd', '4th'].map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${['north', 'passage', 'south'].map((d) => `<tr><th>${MAPS[d].name}</th>${st.forecast.map((f) => `<td class="${f[d] === 'ice' ? 'w-ice' : f[d]}">${WX[f[d]]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 // ---------- promises to your backers (when the setting is on) ----------
-const payText = (q) => { const x = G.promisePay(st, q); return `<span class="pay"><b>${icon('fame', 17)}${x.fame}</b><b>${icon('money', 17)}${x.money}</b><i>or lose ${x.lost} fame</i></span>`; };
+const payText = (q) => { const x = G.promisePay(st, q, mine()); return `<span class="pay"><b>${icon('fame', 17)}${x.fame}</b><b>${icon('money', 17)}${x.money}</b><i>or lose ${x.lost} fame</i></span>`; };
 const mapTag = (q) => (q.map ? `<span class="fld">${icon(q.map === 'passage' ? 'pass' : q.map, 18)}</span>${MAPS[q.map].name}` : 'Any map');
 const promiseCard = (id, o = {}) => { const q = promise[id]; return `<button class="prom s${q.size}" data-act="${o.set ? 'set' : 'promise'}" ${o.set ? `data-k="promise" aria-pressed="${!!o.on}"` : ''} data-v="${id}" ${o.no ? 'disabled' : ''}><img src="img/cards/${q.art}.jpg" alt="" style="object-position:${q.focus ?? '50% 50%'}"><span><b>${esc(q.who)}</b><span>${q.text}</span>${o.note ? `<em>${o.note}</em>` : ''}<small>${mapTag(q)}, ${SIZES[q.size].toLowerCase()}</small>${payText(q)}</span></button>`; };
 const promises = () => (st.promises ? `<div class="mk"><h3>Promises to your backers</h3><p class="hint">You can take one of these when you set sail. Tap one for its history.</p><div class="proms">${st.promises.row.map((id) => promiseCard(id)).join('')}</div></div>` : '');
@@ -361,7 +365,7 @@ function promiseNow(p) {
   const ok = G.promiseKept(p);
   return `<button class="prom now${ok ? ' done' : ''}" data-act="promise" data-v="${q.id}"><img src="img/cards/${q.art}.jpg" alt="" style="object-position:${q.focus ?? '50% 50%'}"><span><small>${p.id === me ? 'Your promise' : 'Promise'} to ${esc(q.who.replace(/^The /, 'the '))}</small><b>${q.text}</b><em>${ok ? `Done${q.left ? ', if you come home with these supplies' : ''}. It pays when ${p.id === me ? 'you come' : 'they come'} home.` : cap(progress(q, p.trip, p.supplies)) + '.'}</em>${payText(q)}</span></button>`;
 }
-function showPromise(id) { const q = promise[id], x = G.promisePay(st, q); open(esc(q.who), `<div class="hazard"><img src="img/cards/${q.art}.jpg" alt="" style="object-position:${q.focus ?? '50% 50%'}"></div><p><b>${q.text}</b></p><p>${q.map ? `For voyages to the ${MAPS[q.map].name}.` : 'For a voyage to any map.'} ${SIZES[q.size]}: keep it for ${x.fame} fame and ${x.money} money when you come home, or lose ${x.lost} fame.</p>${q.record ? `<p>The furthest anyone has gone so far: ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${st.record[d] < 2 ? 'nowhere yet' : `space ${st.record[d]}`}`).join(', ')}.</p>` : ''}<p class="hist">${q.job ? `${cap(q.job)}. ` : ''}${q.history}</p>${q.credit ? `<p><small>${esc(q.credit)}</small></p>` : ''}`); }
+function showPromise(id) { const q = promise[id], x = G.promisePay(st, q, mine()); open(esc(q.who), `<div class="hazard"><img src="img/cards/${q.art}.jpg" alt="" style="object-position:${q.focus ?? '50% 50%'}"></div><p><b>${q.text}</b></p><p>${q.map ? `For voyages to the ${MAPS[q.map].name}.` : 'For a voyage to any map.'} ${SIZES[q.size]}: keep it for ${x.fame} fame and ${x.money} money when you come home, or lose ${x.lost} fame.</p>${q.record ? `<p>The furthest anyone has gone so far: ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${st.record[d] < 2 ? 'nowhere yet' : `space ${st.record[d]}`}`).join(', ')}.</p>` : ''}<p class="hist">${q.job ? `${cap(q.job)}. ` : ''}${q.history}</p>${q.credit ? `<p><small>${esc(q.credit)}</small></p>` : ''}`); }
 const legend = () => `<div class="mk"><h3>Cost to enter a space</h3><div class="row" style="gap:6px 14px;font-size:15px">${Object.keys(TILE).map((t) => `<span class="row" style="gap:6px"><svg width="28" height="28" viewBox="-22 -22 44 44">${tileSvg(t)}</svg>${G.TERRAIN[t]}${t === 'blocked' ? '' : `: ${1 + G.extraFor(st, mine(), t)}`}</span>`).join('')}</div></div>`;
 
 /** Two unnamed spaces can have the same number, so say where each is on the map. */
@@ -411,7 +415,7 @@ const scene = (art, at, say) => `<div class="hazard low"><img src="img/cards/${a
 function popUp(html, live) { open(...html); D = live ? { kind: 'march' } : null; }
 /** Something hard is in the way. known: it was already face up, so choosing another way is still possible. */
 function obstaclePop(to, known) {
-  const p = mine(), t = p.trip, tile = st.maps[t.dest].tiles[to], c = G.stepCost(st, p, to), here = spaceName(t.dest, t.at), extra = tile ? G.extraFor(st, p, tile) : 0, O = OBSTACLE[tile], ok = c.cost <= p.supplies;
+  const p = mine(), t = p.trip, tile = st.maps[t.dest].tiles[to], c = G.stepCost(st, p, to), here = spaceName(t.dest, t.at), extra = tile && !c.eased ? G.extraFor(st, p, tile) : 0, O = OBSTACLE[tile], ok = c.cost <= p.supplies;
   const why = [extra && `${1} to march and ${extra} more for the ${G.TERRAIN[tile].toLowerCase()}`, t.heavy && '1 more for heavy ice on your first space'].filter(Boolean).join(', and ');
   const ways = [choice({ type: 'step', to }, `${O?.go ?? 'March on'}: pay ${pl(c.cost, 'supply', 'supplies')}`, ok ? `You go on to ${spaceName(t.dest, to)} and have ${p.supplies - c.cost} left.` : `You have only ${p.supplies}.`, { big: ok, off: !ok, sure: true })];
   if (c.other !== null && c.other !== undefined && c.cost > 0) ways.push(choice({ type: 'step', to, depot: true }, `Use ${esc(st.players[c.other].name)}’s depot`, `It costs no supplies, but you give ${esc(st.players[c.other].name)} ${st.S.depotFame} fame.`, { sure: true }));
@@ -428,7 +432,7 @@ function marchPop(before) {
   if (goal) fact(icon('fame', 30), `You are ${ord(p.goals[d])} to get here, for <b>${st.S.goals[d][p.goals[d] - 1] ?? 0} fame</b>.`);
   if (stepped) {
     const fresh = tile && !before.maps[d].shown[t.at], paid = was.supplies - p.supplies, saver = SAVER[tile] && G.extraFor(st, p, tile) === 0 && p.tech.find((r) => (card(r).fx ?? card(r).id) === SAVER[tile]), lost = was.fame - p.fame;
-    if (tile) fact(tileIcon(tile, 30), `${tile === 'clear' ? (fresh ? 'You uncover clear going' : 'The going is clear') : `${fresh ? 'You uncover' : 'You get past'} ${{ blizzard: fresh ? 'a blizzard' : 'the blizzard', crevasses: fresh ? 'crevasses' : 'the crevasses', water: fresh ? 'open water' : 'the open water' }[tile] ?? 'the ice'}`}${saver ? `, and your ${esc(card(saver).name)} card saves you the extra supplies` : ''}.`);
+    if (tile) fact(tileIcon(tile, 30), `${tile === 'clear' ? (fresh ? 'You uncover clear going' : 'The going is clear') : `${fresh ? 'You uncover' : 'You get past'} ${{ blizzard: fresh ? 'a blizzard' : 'the blizzard', crevasses: fresh ? 'crevasses' : 'the crevasses', water: fresh ? 'open water' : 'the open water' }[tile] ?? 'the ice'}`}${saver ? `, and your ${esc(card(saver).name)} card saves you the extra supplies` : (t.eased ?? 0) > (was.trip.eased ?? 0) ? ', and your starting power saves you the extra supplies' : ''}.`);
     fact(icon('supply', 30), `${paid > 0 ? `You pay ${pl(paid, 'supply', 'supplies')}` : m.depots[t.at] === me ? 'Your depot means you pay nothing' : lost > 0 ? `You use a depot, pay no supplies and give its owner ${lost} fame` : 'You pay no supplies'}. You have ${p.supplies} left.`);
     if (n.n > p.best[d] && !(was.trip.far > p.best[d])) fact(icon('training', 30), 'This is your furthest yet here, so a skill goes up when you come home.');
     if (t.promise && !G.promiseKept(was) && G.promiseKept(p)) fact(icon('fame', 30), `<b>You have done what you promised ${esc(promise[t.promise].who.replace(/^The /, 'the '))}.</b> It pays when you come home${promise[t.promise].left ? ' with those supplies' : ''}.`);
@@ -529,7 +533,8 @@ function skillRow(p, k) {
 }
 function board(p) {
   const ship = p.ship ? card(p.ship) : null;
-  return `<div class="stats"><div class="stat"><span class="big">${icon('money')}${p.money}</span>money</div><div class="stat"><span class="big">${icon('supply')}${p.supplies}/${G.shipCap(st, p)}</span>supplies</div><div class="stat"><span class="big">${icon('crew')}${p.crew}</span>crew</div><div class="stat"><span class="big">${icon('publicity')}${p.photos.length}</span>${p.photos.length ? `photos: ${p.photos.map((x) => x.n).join(', ')}` : 'photos'}</div></div>
+  const ready = powerReady(p);
+  return `${p.power ? `<p class="power"><strong>Starting power:</strong> ${POWER_TEXT[p.name]}${ready === null ? '' : ` <em>${ready ? 'Not used yet on this voyage.' : 'Used on this voyage.'}</em>`}</p>` : ''}<div class="stats"><div class="stat"><span class="big">${icon('money')}${p.money}</span>money</div><div class="stat"><span class="big">${icon('supply')}${p.supplies}/${G.shipCap(st, p)}</span>supplies</div><div class="stat"><span class="big">${icon('crew')}${p.crew}</span>crew</div><div class="stat"><span class="big">${icon('publicity')}${p.photos.length}</span>${p.photos.length ? `photos: ${p.photos.map((x) => x.n).join(', ')}` : 'photos'}</div></div>
   <div style="display:grid;gap:5px">${SKILLS.map((k) => skillRow(p, k)).join('')}</div>
   ${p.photos.some(picOf) ? `<div class="thumbs">${p.photos.map(thumb).join('')}</div>` : ''}
   <p><b>Furthest:</b> ${['north', 'passage', 'south'].map((d) => `${MAPS[d].name} ${p.goals[d] ? 'reached' : p.best[d] === 1 ? 'not yet' : `${p.best[d]} of ${MAPS[d].nodes[G.goalOf[d]].n}`}`).join(', ')}</p>
@@ -574,10 +579,10 @@ function renderPrompt() {
 // ---------- dialogs ----------
 const dlg = $('#dlg');
 let D = null; // what the open dialog is choosing
-function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /class="seamap"/.test(body) ? '<button class="btn" data-act="set" data-k="map" data-v="">Back' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /class="seamap"/.test(body) ? '<button class="btn" data-act="set" data-k="map" data-v="">Back' : /class="proms ask"/.test(body) ? '<button class="btn" data-act="set" data-k="ask" data-v="">Go back' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
 function close() { D = null; if (dlg.open) dlg.close(); }
 dlg.addEventListener('close', () => { if (!dlg.open) { D = null; askNow(); } }); // the event comes late, perhaps after another dialog opened
-dlg.addEventListener('cancel', (e) => { if (D?.map) { e.preventDefault(); D.map = null; drawDialog(); } }); // the phone's back button leaves the map, not the box
+dlg.addEventListener('cancel', (e) => { if (D?.map || D?.ask) { e.preventDefault(); D.map = D.ask = null; drawDialog(); } }); // the phone's back button leaves the map or the question, not the box
 dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
 function toast(t) { open('Not possible', `<p>${esc(t)}</p>`); }
 const goBtn = (label, ok = true) => `<button class="btn main" data-act="confirm" ${ok ? '' : 'disabled'}>${label}</button>`;
@@ -636,6 +641,7 @@ function drawDialog() {
   if (k === 'training') return open('Training', `<p>Costs ${S.trainingCost} of your ${p.money} money.</p>${skillPick(p)}`, goBtn('Train', !!D.skill));
   if (k === 'lecture') return open('Lecture hall', `<p>${S.photoRule === 1 ? 'Each photograph you show earns fame and money. You can keep any for later.' : 'Choose fame or money for each photograph, or keep it for later.'}</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
   if (k === 'sail' && D.map) return sailMap(p);
+  if (k === 'sail' && D.ask) return askPromise();
   if (k === 'sail') {
     const cards = ['north', 'passage', 'south'].map((d) => {
       const w = st.forecast[0][d], n = MAPS[d].nodes[G.goalOf[d]].n, came = st.maps[d].finishers.length, there = st.players.filter((q) => q !== p && q.trip?.dest === d);
@@ -656,7 +662,14 @@ function drawDialog() {
 }
 function promisePick() {
   const d = D.land?.split(':')[0];
-  return `<h3>Make a promise to a backer?</h3><p class="hint">Do it on this voyage and it pays when you come home. You can take one, or none.</p><div class="proms">${st.promises.row.map((id) => { const q = promise[id], no = d && G.promiseNo(st, q, d); return promiseCard(id, { set: true, on: D.promise === id, no, note: recordNote(q, d) }); }).join('')}</div><div class="pick"><button data-act="set" data-k="promise" data-v="" aria-pressed="${!D.promise}"><b>No promise this time</b></button></div>`;
+  return `<h3>Make a promise to a backer?</h3><p class="hint">Do it on this voyage and it pays when you come home. You can take one, or none.</p><div class="proms">${st.promises.row.map((id) => { const q = promise[id], no = d && G.promiseNo(st, q, d); return promiseCard(id, { set: true, on: D.promise === id, no, note: recordNote(q, d) }); }).join('')}</div><div class="pick"><button data-act="set" data-k="promise" data-v="" aria-pressed="${D.promise === ''}"><b>No promise this time</b></button></div>`;
+}
+/** The promises on show that fit this voyage. */
+const fitting = (d) => (st.promises?.row ?? []).filter((id) => !G.promiseNo(st, promise[id], d));
+/** Setting sail with the promises left untouched: they are easy to miss, so ask once. */
+function askPromise() {
+  const d = D.land.split(':')[0], l = fitting(d);
+  open('Sail without a promise?', `<p>You haven’t chosen a promise. ${l.length > 1 ? `These ${l.length} fit` : 'This one fits'} a voyage to the ${MAPS[d].name}. Tap one to take it.</p><div class="proms ask">${l.map((id) => promiseCard(id, { set: true, note: recordNote(promise[id], d) })).join('')}</div>`, goBtn('Sail without one'));
 }
 const WX_ART = {
   fair: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300L7 7M17 17l1.700 1.700M18.700 5.300L17 7M7 17l-1.700 1.700"/>',
@@ -667,14 +680,14 @@ const WX_ART = {
 function homePromise(p) {
   const q = promise[p.trip.promise];
   if (!q) return '';
-  const x = G.promisePay(st, q), ok = G.promiseKept(p), who = esc(q.who.replace(/^The /, 'the '));
+  const x = G.promisePay(st, q, p), ok = G.promiseKept(p), who = esc(q.who.replace(/^The /, 'the '));
   return `<p class="settle${ok ? ' done' : ''}">${ok ? `<b>You kept your promise to ${who}.</b> You gain ${x.fame} fame and ${x.money} money.` : `<b>You haven’t kept your promise to ${who}.</b> ${q.text} ${cap(progress(q, p.trip, p.supplies))}. Coming home now loses ${Math.min(x.lost, p.fame)} fame.`}</p>`;
 }
 const wxIcon = (w) => `<svg class="ic" aria-hidden="true" width="34" height="34" viewBox="0 0 24 24">${WX_ART[w]}</svg>`;
 const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for more supplies' : '1 more supply', calm: 'no change', storm: p.supplies ? 'lose 1 supply' : 'nothing to lose', ice: 'first space costs 1 more' }[w]; };
 function confirm() {
   const d = D, k = d.kind;
-  if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at, ...(d.promise ? { promise: d.promise } : {}) }); }
+  if (k === 'sail') { const [dest, at] = d.land.split(':'); if (d.promise === undefined && !d.ask && fitting(dest).length) { d.ask = true; return drawDialog(); } return act({ type: 'sail', dest, at, ...(d.promise ? { promise: d.promise } : {}) }); }
   const photos = d.photos && Object.fromEntries(Object.entries(d.photos).filter((x) => x[1]));
   if (k === 'home') return act({ type: 'home', ...(d.skill ? { skill: Array(G.levelsDue(st, mine())).fill(d.skill) } : {}), ...(photos ? { photos } : {}) });
   if (k === 'crew') return act({ type: 'place', spot: d.spot, crew: d.n });
@@ -745,7 +758,7 @@ async function sendFeedback() {
 }
 function reportText() {
   const S = st.S, ch = EDITABLE.flatMap((g) => g[1]).filter(([k]) => JSON.stringify(getPath(S, k)) !== JSON.stringify(getPath(DEFAULTS, k)));
-  return [`${GAME_NAME} playtest, ${st.over ? 'finished' : 'in progress'}, ${net ? 'online ' : ''}game ${st.seed ?? st.id}`, ch.length ? `Changed numbers: ${ch.map(([k, t]) => `${t} ${getPath(S, k)}`).join('; ')}` : 'Numbers: as drafted',
+  return [`${GAME_NAME} playtest, ${st.over ? 'finished' : 'in progress'}, ${net ? 'online ' : ''}game ${st.seed ?? st.id}`, ch.length ? `Changed numbers: ${ch.map(([k, t]) => `${t} ${getPath(S, k)}`).join('; ')}` : 'Numbers: as drafted', ...(S.powers ? ['Starting powers: on'] : []),
     ...st.players.map((p) => `${G.fullName(p)}${p.bot ? ` (computer, ${p.lean})` : ' (person)'}: ${p.fame} fame [${Object.entries(p.src).filter((x) => x[1]).map(([k, v]) => `${k} ${v}`).join(', ')}], ${p.turns} turns, ${p.trips} expeditions, goals ${Object.entries(p.goals).map(([d, n]) => `${d} ${ord(n)}`).join(', ') || 'none'}, skills ${SKILLS.map((k) => p.skills[k]).join('/')}, ${p.crew} crew, ship ${p.ship ? card(p.ship).name : 'first'}, ${p.tech.map((r) => card(r).name).join(', ') || 'no technology'}`),
     ...(notes.length ? ['Notes:', ...notes.map((n) => `- Turn ${n.turn} (${n.where}, ${n.fame} fame): ${n.text}`)] : []), ...((l) => (l.length ? ['From friends:', ...l.map((f) => `- ${f.name}${f.kind === 'note' ? `, turn ${f.turn} (${f.where})` : ', feedback'}: ${f.text}`)] : []))((net?.friends ?? []).filter((f) => f.gid === net.table?.gid))].join('\n');
 }
@@ -821,7 +834,7 @@ const DO = {
   confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
   less: () => { D.n = Math.max(1, D.n - 1); drawDialog(); }, more: () => { D.n = Math.min(D.max, D.n + 1); drawDialog(); },
   mark: (v) => { D.cards = D.cards.includes(v) ? D.cards.filter((r) => r !== v) : [...D.cards, v]; drawDialog(); }, one: (v) => { D.card = v || null; drawDialog(); },
-  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; if (k === 'land' && D.promise && G.promiseNo(st, promise[D.promise], v.split(':')[0])) D.promise = ''; } drawDialog(); },
+  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'powers') { prefs.powers = +v; store.set(PKEY, prefs); if (host()) { net.table.powers = +v; return hostHooks.change(true); } b.parentNode.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); $('.bio').innerHTML = whoCard(); return; } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; if (k === 'land' && D.promise && G.promiseNo(st, promise[D.promise], v.split(':')[0])) D.promise = undefined; const asked = D.ask; if (k === 'promise') D.ask = null; drawDialog(); if (asked || k === 'ask') $('.proms', dlg)?.previousElementSibling.previousElementSibling.scrollIntoView({ block: 'start' }); return; } drawDialog(); },
   do: (v, b) => go(JSON.parse(b.dataset.a), b.dataset.sure),
 };
 document.addEventListener('click', (e) => {

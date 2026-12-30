@@ -10,4 +10,23 @@ export const POWERS = {
   Boyd: { firstPhoto: 2 },              // added to the number on the first photograph of each voyage
 };
 // Also understood: firstMarch, extra spaces on the first March of each voyage (worth nothing in tests: stopping to work wastes them).
+/** The same powers in words. Change these with the numbers above. */
+export const POWER_TEXT = {
+  Amundsen: 'The first space of each voyage costs you no supplies.',
+  Scott: 'Your first science card on each voyage gives 2 extra fame.',
+  Nansen: 'Your ship holds 2 more supplies, and you start with 1 extra supply.',
+  Henson: 'The first obstacle you cross on each voyage costs no extra supplies.',
+  Shackleton: 'Promises to backers give double fame if kept and lose double if broken, but pay you no money.',
+  Boyd: 'The first photograph you take on each voyage has 2 added to its number.',
+};
+/** For the powers that work once a voyage: is this player's still to come? Null for the others, or at home. */
+export const powerReady = (p) => {
+  const t = p.trip;
+  if (!t || !p.power) return null;
+  if (power(p, 'freeSpaces')) return !t.spaces;
+  if (power(p, 'firstScience')) return !t.scienceDone;
+  if (power(p, 'obstacles')) return (t.eased ?? 0) < power(p, 'obstacles');
+  if (power(p, 'firstPhoto')) return !t.photoDone;
+  return null;
+};
 export const power = (p, key) => p.power?.[key] ?? 0;

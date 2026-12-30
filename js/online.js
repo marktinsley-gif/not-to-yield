@@ -5,7 +5,7 @@
 //
 // For local tests, ?peerserver=host:port points at a private PeerJS server.
 
-export const PROTOCOL = 4; // raise this whenever the rules, the maps or these messages change
+export const PROTOCOL = 6; // raise this whenever the rules, the maps or these messages change
 const PREFIX = 'not-to-yield-table-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BEAT_MS = 4000; // both ends say "still here" this often: a page that dies sends no goodbye
@@ -137,10 +137,10 @@ const bot = (n) => ({ kind: 'bot', name: '', who: null, lean: null, id: null, to
 
 /** The host's list of who sits where. app.js owns the game itself and is told when to redraw. */
 export class HostTable {
-  constructor(code, on) { this.code = code; this.on = on; this.seats = []; this.started = false; this.gid = null; this.n = 0; this.room = null; this.timers = new Map(); this.length = 0; this.closed = false; }
+  constructor(code, on) { this.code = code; this.on = on; this.seats = []; this.started = false; this.gid = null; this.n = 0; this.room = null; this.timers = new Map(); this.length = 0; this.powers = 0; this.closed = false; }
   static fresh(code, host, on) { const t = new HostTable(code, on); t.seats = [{ ...bot(0), kind: 'host', ...host }, bot(1), bot(2), bot(3)]; return t; }
-  static restore(d, on) { const t = new HostTable(d.code, on); Object.assign(t, { seats: d.seats.map((s) => ({ ...s, id: null })), started: d.started, gid: d.gid, n: d.n, length: d.length ?? 0 }); return t; }
-  save() { return { code: this.code, started: this.started, gid: this.gid, n: this.n, length: this.length, seats: this.seats.map((s) => ({ ...s, id: null })) }; }
+  static restore(d, on) { const t = new HostTable(d.code, on); Object.assign(t, { seats: d.seats.map((s) => ({ ...s, id: null })), started: d.started, gid: d.gid, n: d.n, length: d.length ?? 0, powers: d.powers ?? 0 }); return t; }
+  save() { return { code: this.code, started: this.started, gid: this.gid, n: this.n, length: this.length, powers: this.powers, seats: this.seats.map((s) => ({ ...s, id: null })) }; }
   async open() {
     const room = await hostRoom(this.code, { data: (id, m) => this.data(id, m), gone: (id) => this.gone(id), status: () => this.on.change() });
     if (this.closed) return room.close();
@@ -183,7 +183,7 @@ export class HostTable {
   publish(st, canUndo) {
     if (!this.room) return;
     const seats = this.seats.map((s) => ({ kind: s.kind, name: s.name, who: s.who, away: s.away, here: s.kind !== 'friend' || !!s.id }));
-    this.seats.forEach((s, i) => { if (s.id) this.send(i, st ? { t: 'game', g: this.gid, n: this.n, you: i, seats, back: canUndo(i), st: viewFor(st, i) } : { t: 'lobby', you: i, seats, length: this.length }); });
+    this.seats.forEach((s, i) => { if (s.id) this.send(i, st ? { t: 'game', g: this.gid, n: this.n, you: i, seats, back: canUndo(i), st: viewFor(st, i) } : { t: 'lobby', you: i, seats, length: this.length, powers: this.powers }); });
   }
   close() { this.closed = true; this.timers.forEach(clearTimeout); this.seats.forEach((s, i) => this.send(i, { t: 'closed' })); setTimeout(() => this.room?.close(), 300); }
 }

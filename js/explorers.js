@@ -1,4 +1,4 @@
-// The explorers: portrait, dates and a short true story for the start page. They all play the same way.
+// The explorers: portrait, dates and a short true story for the start page. Their starting powers are in js/powers.js.
 export const EXPLORER_INFO = {
   Amundsen: { full: 'Roald Amundsen', life: 'Norway, 1872–1928', art: 'amundsen.jpg', bio: 'Led the first ship through the Northwest Passage, then beat Scott to the South Pole on 14 December 1911. His crew learned they were going south only when they reached Madeira.', credit: 'From a photograph in his book The South Pole, 1912' },
   Scott: { full: 'Robert Falcon Scott', life: 'Britain, 1868–1912', art: 'scott.jpg', bio: 'Reached the South Pole on 17 January 1912 and found Amundsen’s tent already there. He and his four companions died on the way back. Their sledge still carried 16 kg of rocks and fossils.', credit: 'From a photograph in Herbert Ponting’s The Great White South, 1923' },
