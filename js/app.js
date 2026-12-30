@@ -227,9 +227,9 @@ function act(a) {
 function follow(before) {
   popFrom = before;
   const was = before.players[me], now = mine(), wasMarch = before.pending.kind === 'march' && before.pending.player === me, isMarch = st.pending.kind === 'march' && st.pending.player === me;
-  if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = 'act'; } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = 'act';
+  if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = iceView(); } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = iceView();
 }
-function after(moved = true) { save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); askNow(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
+function after(moved = true) { if (moved) picked = null; save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); askNow(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
 /** Sounds, and a sign that it's your turn. */
 function noise() {
   const n = st.logN ?? 0, mineNow = myTurn() && !st.over, lines = heard !== null && n > heard && n - heard < 20 ? st.log.slice(heard - n) : [];
@@ -247,6 +247,8 @@ function showPhoto(x, fresh) {
 }
 function newPhoto() { const l = mine().photos, more = l.length > taken; taken = l.length; if (more && !X.touring() && !st.over && !D) showPhoto(l.at(-1), true); }
 const thumb = (x, i) => (picOf(x) ? `<button class="thumb" data-act="photo" data-v="${i}" aria-label="${esc(picOf(x).title)}, worth ${x.n}"><img src="img/photos/${x.d}-${x.k}.jpg" alt=""><i>${x.n}</i></button>` : '');
+/** On the ice, a phone goes back to whichever of the actions or the map its player last chose. */
+const iceView = () => (mine().trip && prefs.iceMap ? 'map' : 'act');
 function followMe() { const t = mine().trip; if (t) tab = t.dest; }
 function tick() {
   clearTimeout(timer);
@@ -462,7 +464,7 @@ const ord = (n) => ['', 'first', 'second', 'third', 'fourth'][n];
 function fitMap(b) {
   b.style.maxHeight = '';
   const room = $('#prompt').getBoundingClientRect().top - b.getBoundingClientRect().top;
-  if (marching() && innerWidth < 900 && room > 150 && room < b.clientHeight) b.style.maxHeight = `${room}px`;
+  if ((marching() || $('.icebar')) && innerWidth < 900 && room > 150 && room < b.clientHeight) b.style.maxHeight = `${room}px`;
 }
 function centre(smooth) {
   const b = $('.mapbox'), t = mine().trip;
@@ -509,6 +511,8 @@ function renderYou() {
 const line = (l) => `<li class="${l.k ? `k-${l.k}` : ''}">${l.p === null ? '' : `<b>${st.players[l.p].name}</b> `}${esc(l.t)}</li>`;
 
 const btnsPush = (p) => p.hand.some((r) => card(r).spend === 'push') || G.held(p, G.SLEDGES).length > 0;
+/** The ice actions as buttons, for the map on a phone. One that can't be used says why when tapped. */
+const iceBar = (p) => `<div class="icebar">${G.ICE_SPOTS.map((k) => { const no = G.whyNot(st, p, k); return `<button class="${no ? 'off' : ''}" data-act="${no ? 'whynot' : 'spot'}" data-v="${k}">${icon(HOME_ICON[k], 24)}${G.SPOT_NAMES[k]}</button>`; }).join('')}<button class="hm" data-act="home">${icon('home', 24)}Come home</button></div>`;
 function renderPrompt() {
   const p = mine(), el = $('#prompt'), P = st.pending;
   let say = '', btns = '';
@@ -528,6 +532,7 @@ function renderPrompt() {
     btns += `<button class="btn${P.left < 1 && !P.facing ? ' main' : ''} small" data-act="do" data-a='{"type":"stop"}'>${P.moved || P.again ? 'End turn' : 'Stay put and end turn'}</button>`;
     if (P.left < 1 && G.canMarchAgain(st, p)) btns += `<button class="btn small" data-act="do" data-a='{"type":"again"}'>Send another crew member</button>`;
   } else if (!p.free) { say = p.trip ? 'All your crew are placed. Come home.' : 'All your crew are placed. Set sail.'; btns = `<button class="btn main" data-act="${p.trip ? 'home' : 'sail'}">${p.trip ? 'Come home' : 'Set sail'}</button>`; }
+  else if (p.trip && view === 'map') { say = `${picked ? describe(tab, picked) : `Your turn at ${placeName(p.trip.dest, p.trip.at)}`}. ${pl(p.free, 'crew member')} left, ${p.supplies} of ${G.shipCap(st, p)} supplies.`; btns = iceBar(p); }
   else say = p.trip ? `Your turn at ${placeName(p.trip.dest, p.trip.at)}: place a crew member, or come home.` : 'Your turn at home: place a crew member, or set sail.';
   if (myTurn() && p.supplies < G.shipCap(st, p)) btns += G.held(p, G.TINS).map((r) => `<button class="btn small" data-act="do" data-a='${JSON.stringify({ type: 'tins', card: r })}'>Open ${esc(card(r).name)}</button>`).join('');
   const own = st.log.findLastIndex((l) => l.p === me), news = listen(st.log.slice(own + 1)).slice(myTurn() && P.kind === 'turn' ? (net ? -4 : -3) : -2);
@@ -537,9 +542,10 @@ function renderPrompt() {
 // ---------- dialogs ----------
 const dlg = $('#dlg');
 let D = null; // what the open dialog is choosing
-function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /class="seamap"/.test(body) ? '<button class="btn" data-act="set" data-k="map" data-v="">Back' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
 function close() { D = null; if (dlg.open) dlg.close(); }
 dlg.addEventListener('close', () => { if (!dlg.open) { D = null; askNow(); } }); // the event comes late, perhaps after another dialog opened
+dlg.addEventListener('cancel', (e) => { if (D?.map) { e.preventDefault(); D.map = null; drawDialog(); } }); // the phone's back button leaves the map, not the box
 dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
 function toast(t) { open('Not possible', `<p>${esc(t)}</p>`); }
 const goBtn = (label, ok = true) => `<button class="btn main" data-act="confirm" ${ok ? '' : 'disabled'}>${label}</button>`;
@@ -566,6 +572,17 @@ const said = (b, t) => { if (!b) return; const was = b.innerHTML; b.textContent 
 const keepTyped = () => { const el = $('#name'); if (el) prefs.name = cleanName(el.value); };
 const photoRows = (p) => p.photos.map((x, i) => `<div class="row" style="justify-content:space-between"><span class="row" style="flex-wrap:nowrap">${picOf(x) ? `<img class="tiny" src="img/photos/${x.d}-${x.k}.jpg" alt="">` : ''}<span><b>${x.n}</b> ${esc(picOf(x)?.title ?? x.where)}</span></span>${seg('photo', i, st.S.photoRule === 1 ? [['fame', `${G.photoFame(st, p, x.n)} fame, ${G.photoMoney(st, p, x.n)} money`], ['', 'Keep']] : [['fame', `${G.photoFame(st, p, x.n)} fame`], ['money', `${G.photoMoney(st, p, x.n)} money`], ['', 'Keep']], D.photos[i] ?? '')}</div>`).join('');
 const skillPick = (p) => `<div class="pick">${SKILLS.map((k) => `<button data-act="set" data-k="skill" data-v="${k}" aria-pressed="${D.skill === k}" ${p.skills[k] >= 5 ? 'disabled' : ''}><b>${cap(k)} ${p.skills[k]} to ${Math.min(5, p.skills[k] + 1)}</b><small>${{ navigation: (() => { const a = st.S.marchByNavigation[p.skills[k]], b = st.S.marchByNavigation[Math.min(5, p.skills[k] + 1)]; return a === b ? `Still ${pl(a, 'space')} for each March, and better technology` : `${pl(b, 'space')} for each March, instead of ${a}`; })(), science: 'Play harder science cards', publicity: 'More from sponsors and photographs' }[k]}</small></button>`).join('')}</div>`;
+const landName = (d, at) => MAPS[d].nodes[at].label.replace('frozen into the ice, 1893', 'in the ice');
+/** The set sail box, showing a map: tap a lit landing to choose it, or any space to read what is there. */
+function sailMap(p) {
+  const d = D.map, old = $('.mapbox', dlg), keep = old?.dataset.tab === d && old.dataset.far === `${!!D.far}` ? [old.scrollLeft, old.scrollTop] : null;
+  const at = D.land?.startsWith(`${d}:`) ? D.land.split(':')[1] : null, lit = Object.fromEntries(G.landings(d).map((k) => [k, 'Land here']));
+  open('Where will you land?', `<div class="seamap"><div class="tabs">${['north', 'passage', 'south'].map((x) => `<button data-act="set" data-k="map" data-v="${x}" aria-pressed="${x === d}"><span class="fld">${icon(x === 'passage' ? 'pass' : x, 20)}</span>${MAPS[x].name.replace('Northwest ', '<span class="nw">Northwest&nbsp;</span>')}</button>`).join('')}</div>
+  <div class="mapbox${D.far ? '' : ' close'}" data-tab="${d}" data-far="${!!D.far}">${mapSvg(st, d, lit, D.look ?? at).replace('id="mapsvg"', '')}</div>
+  <p class="under"><span>${D.look ? describe(d, D.look) : `Tap a glowing ship to land there${p.best[d] > 1 ? `. Your best here is space ${p.best[d]}` : ''}.`}</span><button class="btn zoom" data-act="set" data-k="far" data-v="${D.far ? '' : '1'}">${D.far ? 'Closer' : 'Whole map'}</button></p></div>`, goBtn(at ? `Sail to ${landName(d, at)}` : 'Set sail', !!at));
+  const b = $('.mapbox', dlg), n = MAPS[d].nodes[at ?? G.landings(d)[0]], z = $('svg', b).clientWidth / MAPS[d].w;
+  [b.scrollLeft, b.scrollTop] = keep ?? [n.x * z - b.clientWidth / 2, n.y * z - b.clientHeight / 2];
+}
 function drawDialog() {
   const p = mine(), S = st.S, k = D.kind;
   if (k === 'supplies') return open('Buy supplies', `<div class="amount"><button class="btn" data-act="less" aria-label="Fewer">−</button><span class="big">${D.n}</span><button class="btn" data-act="more" aria-label="More">+</button><span>for ${D.n * S.supplyPrice} of your ${p.money} money</span></div><p>Your ship holds ${G.shipCap(st, p)}, and has ${p.supplies} now.</p>`, goBtn(`Buy ${D.n}`));
@@ -586,15 +603,17 @@ function drawDialog() {
   if (k === 'research') return open('Research', `<div class="hand">${D.can.map((r) => cardHtml(r, { act: 'one', pressed: D.card === r })).join('')}</div><div class="pick"><button data-act="one" data-v="" aria-pressed="${!D.card}"><b>Take a basic reading instead</b><small>${S.readingFame} fame, and you keep your cards</small></button></div>`, goBtn(D.card ? `Play ${esc(card(D.card).name)}` : 'Take a reading'));
   if (k === 'training') return open('Training', `<p>Costs ${S.trainingCost} of your ${p.money} money.</p>${skillPick(p)}`, goBtn('Train', !!D.skill));
   if (k === 'lecture') return open('Lecture hall', `<p>${S.photoRule === 1 ? 'Each photograph you show earns fame and money. You can keep any for later.' : 'Choose fame or money for each photograph, or keep it for later.'}</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
+  if (k === 'sail' && D.map) return sailMap(p);
   if (k === 'sail') {
     const cards = ['north', 'passage', 'south'].map((d) => {
       const w = st.forecast[0][d], n = MAPS[d].nodes[G.goalOf[d]].n, came = st.maps[d].finishers.length, there = st.players.filter((q) => q !== p && q.trip?.dest === d);
-      const row = (v, t) => `<p class="c"><b>${v}</b>${t}</p>`, name = (at) => MAPS[d].nodes[at].label.replace('frozen into the ice, 1893', 'in the ice');
+      const row = (v, t) => `<p class="c"><b>${v}</b>${t}</p>`;
       return `<section class="port${D.land?.startsWith(`${d}:`) ? ' on' : ''}" aria-label="${MAPS[d].name}"><h3 class="p-${d}">${icon(d === 'passage' ? 'pass' : d, 34)}${MAPS[d].name}</h3>
       <p class="wx x-${w}">${wxIcon(w)}<b>${G.WEATHER[w]}</b><small>${cap(wxText(p, d))}</small></p>
       ${row(n - 1, 'spaces to goal')}${p.goals[d] ? row('–', `you came ${ord(p.goals[d])}`) : row(S.goals[d][came] ?? 0, `fame if ${ord(came + 1)}`)}${row(p.best[d] < 2 ? '–' : p.best[d], 'your best space')}
       <p class="there">${there.length ? there.map((q) => `<span role="img" aria-label="${esc(q.name)} is there">${meeple(q.color, 24)}</span>`).join('') : 'Nobody there'}</p>
-      <div class="from">${G.landings(d).map((at) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}">${name(at)}</button>`).join('')}</div></section>`;
+      <button class="see" data-act="set" data-k="map" data-v="${d}" aria-label="See the ${MAPS[d].name} map">${icon('map', 18)} See map</button>
+      <div class="from">${G.landings(d).map((at) => `<button data-act="set" data-k="land" data-v="${d}:${at}" aria-pressed="${D.land === `${d}:${at}`}">${landName(d, at)}</button>`).join('')}</div></section>`;
     }).join('');
     return open(p.free ? 'Set sail' : 'Time to set sail', `<p>${p.free ? '' : 'All your crew are placed. '}You have ${pl(p.supplies, 'supply', 'supplies')} and ${p.crew} crew.${p.free ? ` ${pl(p.free, 'crew member')} could still be placed at home first.` : ''} Choose where to land.</p><div class="ports">${cards}</div>`, goBtn('Set sail', !!D.land));
   }
@@ -740,12 +759,12 @@ const DO = {
   menu, note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },
   report: () => showReport(), copy: async (v, b) => { try { await navigator.clipboard.writeText($('#rep').value); b.textContent = 'Copied'; } catch { $('#rep').select(); b.textContent = 'Press copy on your keyboard'; } },
   results, player: (v) => showPlayer(+v), card: showCard, close, tomap: () => { close(); followMe(); view = 'map'; render(); centre(); }, undo: takeBack,
-  view: (v) => { view = v; render(); if (v === 'map') centre(); scrollTo(0, 0); }, tab: (v) => { tab = v; picked = null; renderMap(); centre(); }, zoom: () => { prefs.close = !prefs.close; store.set(PKEY, prefs); renderMap(); centre(); },
-  spot: chooseSpot, sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
+  view: (v) => { view = v; if (mine().trip && v !== 'you') { prefs.iceMap = v === 'map'; store.set(PKEY, prefs); if (v === 'map') followMe(); } render(); if (v === 'map') centre(); scrollTo(0, 0); }, tab: (v) => { tab = v; picked = null; renderMap(); centre(); }, zoom: () => { prefs.close = !prefs.close; store.set(PKEY, prefs); renderMap(); centre(); },
+  spot: chooseSpot, whynot: (v) => toast(G.whyNot(st, mine(), v)), sail: () => { D = { kind: 'sail', land: null }; drawDialog(); }, home: () => { const p = mine(); D = { kind: 'home', skill: null, photos: G.has(p, 'wireless') && p.photos.length ? Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) : null }; drawDialog(); },
   confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
   less: () => { D.n = Math.max(1, D.n - 1); drawDialog(); }, more: () => { D.n = Math.min(D.max, D.n + 1); drawDialog(); },
   mark: (v) => { D.cards = D.cards.includes(v) ? D.cards.filter((r) => r !== v) : [...D.cards, v]; drawDialog(); }, one: (v) => { D.card = v || null; drawDialog(); },
-  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else D[k] = v; drawDialog(); },
+  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; } drawDialog(); },
   do: (v, b) => go(JSON.parse(b.dataset.a), b.dataset.sure),
 };
 document.addEventListener('click', (e) => {
@@ -757,6 +776,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => { const t = e.target; if (t.dataset.q) draft[t.dataset.q] = t.value; if (t.name === 'rating') draft.rating = t.value; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'code') return DO.joincode(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.node.go')) { e.preventDefault(); tapNode(e.target.dataset.node); } });
 function tapNode(k) {
+  if (D?.map) { D.look = k; if (G.landings(D.map).includes(k)) D.land = `${D.map}:${k}`; return drawDialog(); }
   if (myTurn() && tab === mine().trip?.dest) {
     if (st.pending.kind === 'reveal' && st.maps[tab].tiles[k] && !st.maps[tab].shown[k]) return act({ type: 'reveal', node: k });
     const s = steps().find((x) => x.to === k), ok = s?.actions.filter((a) => a.ok) ?? [];
@@ -765,7 +785,7 @@ function tapNode(k) {
     if (ok.length === 1) return act(ok[0].a);
     if (ok.length > 1) return open(`March to ${s.name}`, `<div class="pick">${ok.map((a) => `<button data-act="do" data-a='${JSON.stringify(a.a)}'><b>${cap(a.label)}</b></button>`).join('')}</div>`);
   }
-  picked = k; renderMap();
+  picked = k; renderPrompt(); renderMap();
 }
 
 // ---------- begin ----------

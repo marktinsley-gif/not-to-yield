@@ -144,6 +144,8 @@ svg .picked>circle:last-child{stroke:var(--ink);stroke-width:3;stroke-dasharray:
 .purse{display:flex;gap:14px;font-size:18px}.purse b{display:flex;align-items:center;gap:4px;font-weight:700}
 .prompt .top{display:flex;gap:10px;align-items:start;justify-content:space-between}
 .prompt .top .btn{flex:none}
+.icebar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}.icebar button{min-height:54px;border:0;border-radius:9px;background:var(--go);color:var(--ink);font-weight:600;font-size:15px;line-height:1.1;display:grid;justify-items:center;align-content:center;gap:2px;padding:4px}.icebar .off{background:#ffffff26;color:#d7e4e6}.icebar .hm{background:#fff}
+@media(min-width:900px){.icebar{display:none}}
 .views{display:none}
 
 /* dialogs */
@@ -248,13 +250,16 @@ dialog.news{background:#efe5cd;width:min(760px,calc(100vw - 20px))}.news .foot{b
 .paper .mp{display:inline-block;margin-right:2px}
 .hazard.low img{height:clamp(96px,15vh,150px)}.hazard.low{margin:0}
 /* where to sail: three columns, with every row lined up */
-.ports{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(7,auto);column-gap:6px}
-.port{grid-row:span 7;display:grid;grid-template-rows:subgrid;border:2px solid var(--ink);border-radius:11px;overflow:hidden;text-align:center;background:#fff}.port.on{box-shadow:0 0 0 4px var(--go)}.port p{margin:0}
+.ports{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(8,auto);column-gap:6px}
+.port{grid-row:span 8;display:grid;grid-template-rows:subgrid;border:2px solid var(--ink);border-radius:11px;overflow:hidden;text-align:center;background:#fff}.port.on{box-shadow:0 0 0 4px var(--go)}.port p{margin:0}
 .port h3{color:#fff;font-size:20px;line-height:1.05;display:grid;justify-items:center;align-content:center;gap:5px;padding:9px 3px;background-size:cover;background-position:center}
 .p-north{background-image:linear-gradient(#0a343cb0,#0a343cee),url(../img/north.jpg)}.p-passage{background-image:linear-gradient(#0a343cb0,#0a343cee),url(../img/passage.jpg)}.p-south{background-image:linear-gradient(#0a343cb0,#0a343cee),url(../img/south.jpg)}
 .wx{display:grid;justify-items:center;align-content:center;gap:2px;padding:8px 5px}.wx b{font-size:16.5px;line-height:1.15}.wx small{font-size:13px;line-height:1.2}
 .x-fair{background:#ffe08a}.x-calm{background:#d5e8ea}.x-storm{background:#4b5a66;color:#fff}.x-ice{background:#b9d3f2}
-.port .c{display:grid;align-content:center;border-bottom:1px solid #17262b26;font-size:13px;line-height:1.15;padding:8px 3px}.port .c b{font:700 26px/1 "Barlow Condensed","Arial Narrow",sans-serif}
-.there{display:flex;justify-content:center;align-items:center;min-height:40px;font-size:13px;color:#4f5f65}
-.from{display:grid;gap:6px;padding:4px 7px 8px;align-content:start}.from button{min-height:52px;border:2px solid var(--ink);border-radius:8px;background:var(--homel);font-weight:600;font-size:14.5px;line-height:1.1;padding:4px}.from button[aria-pressed=true]{background:var(--ink);color:#fff}
+.port .c{display:grid;align-content:center;border-bottom:1px solid #17262b26;font-size:13px;line-height:1.15;padding:5px 3px}.port .c b{font:700 26px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+.there{display:flex;justify-content:center;align-items:center;min-height:30px;font-size:13px;color:#4f5f65}
+.from{display:grid;gap:6px;padding:4px 7px 8px;align-content:start}.from button{min-height:46px;border:2px solid var(--ink);border-radius:8px;background:var(--homel);font-weight:600;font-size:14.5px;line-height:1.1;padding:4px}.from button[aria-pressed=true]{background:var(--ink);color:#fff}
+.see{margin:0 7px 4px;min-height:44px;border:0;border-radius:8px;background:#dcebed;color:var(--ink);font-weight:600;font-size:14.5px;line-height:1.1;display:flex;gap:4px;align-items:center;justify-content:center;padding:4px 2px}
+.seamap{border-radius:11px;overflow:hidden;border:2px solid var(--ink)}.seamap .tabs{padding:6px 6px 0}.seamap .tabs button[aria-pressed=true]{background:#fff;color:var(--ink)}.seamap .mapbox{max-height:52vh}.seamap .under{margin:0;flex-wrap:nowrap;justify-content:space-between}.seamap .zoom{flex:none;display:none}
+@media(max-width:899px){.seamap .zoom{display:block}}@media(min-width:900px){dialog:has(.seamap){width:min(1000px,calc(100vw - 40px))}}
 @media(min-width:700px){.ports{column-gap:12px}.wx small,.port .c,.there{font-size:15px}.port h3{font-size:25px}.from button{font-size:16px}}
