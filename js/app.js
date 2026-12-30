@@ -9,6 +9,7 @@ import { mapSvg, tileSvg } from './map.js';
 import * as X from './extras.js';
 import { newspaper } from './paper.js';
 import { PHOTOS } from './photos.js';
+import { resultPicture, resultWords } from './share.js';
 import { EXPLORER_INFO } from './explorers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
@@ -665,7 +666,17 @@ function chart() {
   const x = (i) => 34 + (i / n) * (W - 44), y = (v) => H - 24 - (v / top) * (H - 36), ticks = [0, 0.5, 1].map((f) => Math.round(top * f));
   return `<h3>Fame through the game</h3><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fame through the game">${ticks.map((v) => `<path d="M34 ${y(v)}H${W - 10}" stroke="#17262b33"/><text x="28" y="${y(v) + 5}" text-anchor="end">${v}</text>`).join('')}<text x="34" y="${H - 4}">Start</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">Turn ${n - 1}</text>${st.players.map((p, i) => { const d = T.map((r, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(r[i]).toFixed(1)}`).join(''); return `<path d="${d}" fill="none" stroke="#17262b" stroke-width="${p.color === 'white' ? 6 : 0}"/><path d="${d}" fill="none" stroke="${PLAYER[p.color]}" stroke-width="3.500" stroke-linejoin="round"/>`; }).join('')}</svg><p class="key">${st.players.map((p) => `<span>${meeple(p.color, 20)} ${esc(G.fullName(p))}</span>`).join('')}</p>`;
 }
+/** The picture is made as the results open, because a phone only lets a page share straight after a tap. */
+let shot = null;
+async function shareResult(v, b) {
+  if (X.canSend(shot)) { if (await X.shareText(resultWords(st), shot) === 'copied') said(b, 'Copied'); return; }
+  const f = shot ?? await resultPicture(st).catch(() => null);
+  if (!f) { if (await X.shareText(resultWords(st)) === 'copied') said(b, 'Copied'); return; }
+  const u = URL.createObjectURL(f);
+  open('Share the result', `<img class="shot" src="${u}" alt="Newspaper front page: ${esc(resultWords(st).split('\n').slice(0, -1).join('. ').replaceAll('*', ''))}"><p>Save the picture, then send it with the message.</p>`, `<a class="btn main" href="${u}" download="${f.name}">Save the picture</a><button class="btn" data-act="sharewords">Copy the message</button>`);
+}
 function results() {
+  shot = null; const of = st; resultPicture(st).then((f) => { if (st === of) shot = f; }).catch(() => {});
   const extra = [['Turns taken', (p) => p.turns], ['Expeditions', (p) => p.trips], ['Goals reached', (p) => Object.keys(p.goals).length], ['Crew', (p) => p.crew], ['Money left', (p) => p.money]];
   const N = newspaper(st, esc);
   open(N.head, `${N.body}${chart()}<details><summary>All the figures</summary>${fameTable(st.players, extra)}</details><div class="row"><button class="btn" data-act="shareresult">Share the result</button><button class="btn" data-act="feedback">Give feedback</button>${guest() ? '' : '<button class="btn" data-act="report">Copy a report</button>'}</div>`, guest() ? '' : `<button class="btn main" data-act="${host() ? 'rematch' : 'again'}">${host() ? 'Play again' : 'New game'}</button>`);
@@ -761,7 +772,7 @@ const DO = {
   invite: async (v, b) => { const c = net.table.code, how = await X.shareText(`Come and play ${GAME_NAME} with me, a board game about polar exploration: ${X.inviteLink(c)}\n\nIf it asks for a table code, it’s ${c}.`); if (how === 'copied') said(b, 'Copied. Paste it into a message'); if (how === 'failed') said(b, 'Couldn’t copy. Read out the code instead'); },
   copylink: async (v, b) => said(b, (await X.copyText(X.inviteLink(net.table.code))) ? 'Copied' : 'Couldn’t copy'),
   early: () => { close(); st = G.finishEarly(st); net.table.n++; undo = []; after(); }, tour, past, install: () => X.install(open), feedback, sendfeedback: sendFeedback,
-  oldreport: (v) => showReport(X.pastGames()[v].report), shareresult: async (v, b) => { if (await X.shareText(X.shareResult(st)) === 'copied') said(b, 'Copied'); },
+  oldreport: (v) => showReport(X.pastGames()[v].report), shareresult: shareResult, sharewords: async (v, b) => said(b, (await X.copyText(resultWords(st))) ? 'Copied' : 'Couldn’t copy'),
   new: () => newGame(), again: () => { close(); newGame(); }, continue: () => resume(store.get(KEY)),
   photo: (v) => showPhoto(mine().photos[v]), leave: () => { close(); startScreen(); }, help, shut: () => book.close(), numbers: numbersDialog, savenums: saveNumbers, resetnums: () => { numbers = {}; store.del(NKEY); numbersDialog(); if (!st) { startScreen(); } },
   menu, note: noteDialog, savenote: () => { const t = $('#note').value.trim(); if (t) { const n = { turn: mine().turns + 1, where: whereIs(mine()), fame: mine().fame, text: t }; if (guest() && !net.room?.send({ t: 'note', ...n })) return toast('You’re not connected to the table just now. Copy your note and try again in a moment.'); notes.push(n); keepResult(); save(); } close(); },

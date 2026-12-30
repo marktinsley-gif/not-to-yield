@@ -267,3 +267,4 @@ dialog.news{background:#efe5cd;width:min(760px,calc(100vw - 20px))}.news .foot{b
 @media(max-width:899px){.seamap .zoom{display:block}}@media(min-width:900px){dialog:has(.seamap){width:min(1000px,calc(100vw - 40px))}}
 @media(min-width:700px){.ports{column-gap:12px}.wx small,.port .c,.there{font-size:15px}.port h3{font-size:25px}.from button{font-size:16px}}
 @media(max-width:379px){.paper td:first-child{white-space:normal}.paper td{font-size:15px}.paper th{font-size:11px}.paper td:first-child .mp{width:16px;height:16px}}
+.shot{display:block;width:100%;max-width:380px;margin:0 auto;border:1px solid #17262b40}a.btn{color:var(--ink);text-decoration:none}
