@@ -76,7 +76,7 @@ button:disabled{cursor:default}
 .mini .pic{height:58px;width:100%;flex:none}
 .mini .lvb{left:2px;top:2px;padding:1px 4px;font-size:14px;gap:1px}.mini .lvb .ic{width:14px;height:14px}
 .mini .n{padding:4px 4px 2px;flex:1;min-height:35px}
-.mini .pr{padding:0 4px 3px;font-size:17px;font-weight:700;display:flex;gap:2px;align-items:center;justify-content:space-between}.mini .pr span{display:flex;align-items:center;gap:1px}.mini .fm{color:var(--sci)}
+.mini .pr{padding:0 4px 3px;font-size:17px;font-weight:700;display:flex;gap:2px;align-items:center;justify-content:space-between}.mini .pr span{display:flex;align-items:center;gap:1px}.mini .fm{color:var(--sci)}.mini .pr .pd{font-size:14px}
 .mini.cant .pic img{opacity:.6}.mini.cant .pr span:last-child{opacity:.75}
 .navigation{color:var(--nav)}.science{color:var(--sci)}.publicity{color:var(--pub)}
 .sail{background:var(--sea);color:#fff;border:2px solid var(--sea);border-radius:11px;min-height:64px;padding:10px 14px;display:flex;gap:12px;align-items:center;text-align:left;font:600 23px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}
@@ -125,6 +125,7 @@ svg .picked>circle:last-child{stroke:var(--ink);stroke-width:3;stroke-dasharray:
 .card .f{display:flex;justify-content:space-between;align-items:center;font-weight:600;gap:6px;min-height:36px;padding:4px 4px;width:100%}
 .card .cost{font:700 23px/1 "Barlow Condensed",sans-serif;display:flex;align-items:center;gap:2px}
 .card[aria-pressed=true]{outline:4px solid var(--go);outline-offset:1px}
+.card .done{font-weight:600;font-size:14px;line-height:1.2}
 .card.dim{opacity:.6}
 .card.full{width:min(100%,380px);justify-self:center;font-size:17px}.card.full .bd{padding:11px 13px 13px;gap:7px}.card.full .k{font-size:15px}
 .card .hist{font:italic 400 15px/1.4 "Libre Caslon Text",Georgia,serif;border-top:1px solid #17262b33;padding-top:8px;margin-top:3px}

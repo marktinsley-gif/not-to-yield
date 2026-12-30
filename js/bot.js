@@ -1,6 +1,6 @@
 // Computer players. They judge a position by the best expedition they can see from it,
 // using only what a person at the table could see (never other hands or hidden tiles).
-import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, promisePay, promiseNo, promiseKept, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, canMarchAgain, freeStart } from './game.js';
+import { DESTS, SKILLS, FIELDS, NEXT, MAPS, goalOf, landings, card, has, shipIs, shipCap, stepCost, extraFor, meetsLevel, canPlayTech, canResearch, playedBefore, siteFits, depotAllowed, whyNot, spotBlocked, spotCount, sponsorPay, photoFame, photoMoney, levelsDue, goalsDone, fx, count, held, repeats, SHIP_HOLDS, promisePay, promiseNo, promiseKept, SLEDGES, TINS, marchExtra, firstExtra, campGain as campFor, canMarchAgain, freeStart } from './game.js';
 import { promise, isKept, freshTrack } from './promises.js';
 import { nextFloat } from './rng.js';
 
@@ -72,7 +72,7 @@ function plan(st, p, v, W, pushes, foods) {
   // Nobody wants to end a game they're losing, but it can't go on for ever: the reluctance fades.
   const rounds = st.turnNo / st.players.length;
   const endValue = ends ? Math.max(-10, Math.min(8, lead * W.finish)) * Math.max(0, Math.min(1, (130 - rounds) / 50)) + Math.max(0, rounds - 110) * 0.3 : 0;
-  const sci = p.hand.filter((r) => card(r).deck === 'sci' && canResearch(p, card(r)));
+  const sci = p.hand.filter((r) => card(r).deck === 'sci' && canResearch(p, card(r)) && !playedBefore(st.S, p, card(r))).filter((r, i, l) => !st.S.uniqueScience || l.findIndex((x) => card(x).id === card(r).id) === i);
   let best = { value: -1e9 }, reach = 0;
   const Q = v.promise ? promise[v.promise] : null, T0 = v.track, won = Q ? promiseWorth(st, Q, W) : 0, lost = Q ? Math.min(promisePay(st, Q).lost, p.fame) : 0;
   const stopsAt = (k, prefix) => {
@@ -169,12 +169,12 @@ function symbols(st, p, keep) {
   for (const r of p.hand) { const c = card(r); if (keep.has(r)) continue; if (c.spend === 'push') pushes += st.S.spendPush; if (c.spend === 'supply') foods += st.S.spendSupply; }
   return [pushes, foods];
 }
-const playable = (p) => new Set(p.hand.filter((r) => { const c = card(r); return c.deck === 'sci' ? canResearch(p, c) : canPlayTech(p, c) && !(c.group === 'Ship' && p.ship); }));
+const playable = (S, p) => new Set(p.hand.filter((r) => { const c = card(r); return c.deck === 'sci' ? canResearch(p, c) && !playedBefore(S, p, c) : canPlayTech(p, c) && !(c.group === 'Ship' && p.ship); }));
 
 /** The value of sailing right now, over every landing. */
 function bestTrip(st, p, W) {
   let top = null;
-  const [pu, fo] = symbols(st, p, playable(p));
+  const [pu, fo] = symbols(st, p, playable(st.S, p));
   for (const d of DESTS) for (const at of landings(d)) {
     const w = shipIs(p, 'fram') && st.forecast[0][d] !== 'fair' ? 'calm' : st.forecast[0][d];
     const v = { dest: d, at, crew: p.crew, captain: true, far: 1, first: true, primus: freeStart(p), heavy: w === 'ice',
@@ -272,9 +272,9 @@ function here(st, p, W) {
 
 function marchStep(st, p, W) {
   const P = st.pending, t = p.trip;
-  const [pu, fo] = symbols(st, p, playable(p));
+  const [pu, fo] = symbols(st, p, playable(st.S, p));
   const eat = () => {
-    const r = p.hand.find((x) => card(x).spend === 'supply' && !playable(p).has(x)) ?? null;
+    const r = p.hand.find((x) => card(x).spend === 'supply' && !playable(st.S, p).has(x)) ?? null;
     if (p.supplies >= shipCap(st, p)) return null;
     if (held(p, TINS).length) return { type: 'tins', card: held(p, TINS)[0] };
     return r && { type: 'spend', card: r };
@@ -291,7 +291,7 @@ function marchStep(st, p, W) {
     // One more space would reach the goal: push for it.
     const g = goalOf[t.dest];
     if (!p.goals[t.dest] && p.free === 0 && NEXT[t.dest][t.at].includes(g) && p.supplies > 0) { const r = p.hand.find((x) => card(x).spend === 'push'); if (r) return { type: 'spend', card: r }; }
-    if (p.free === 0 && t.at !== g && p.supplies > 0 && t.far <= p.best[t.dest]) { const r = p.hand.find((x) => card(x).spend === 'push' && !playable(p).has(x)); if (r) return { type: 'spend', card: r }; }
+    if (p.free === 0 && t.at !== g && p.supplies > 0 && t.far <= p.best[t.dest]) { const r = p.hand.find((x) => card(x).spend === 'push' && !playable(st.S, p).has(x)); if (r) return { type: 'spend', card: r }; }
     return { type: 'stop' };
   }
   if (P.drift) { const to = NEXT[t.dest][t.at].filter((k) => MAPS[t.dest].nodes[k].n > MAPS[t.dest].nodes[t.at].n && !(st.maps[t.dest].shown[k] && st.maps[t.dest].tiles[k] === 'blocked' && !shipIs(p, 'gjoa')))[0]; return to ? { type: 'step', to } : { type: 'stop' }; }
@@ -325,7 +325,7 @@ function goHomeAction(st, p, W) {
 function onIce(st, p, W, jitter) {
   if (!p.free) return goHomeAction(st, p, W);
   const t = p.trip;
-  const [pu, fo] = symbols(st, p, playable(p));
+  const [pu, fo] = symbols(st, p, playable(st.S, p));
   const b = plan(st, p, here(st, p, W), W, pu, fo);
   const now = (b.stops ?? []).filter((s) => s.at === t.at).sort((x, y) => y.gain - x.gain)[0];
   if (now) return { type: 'place', spot: now.kind, ...(now.card ? { card: now.card } : {}) };
@@ -355,7 +355,7 @@ function atHome(st, p, W, jitter) {
   const sailing = { type: 'sail', dest: trip.dest, at: trip.at, ...(trip.promise ? { promise: trip.promise } : {}) };
   if (!p.free) return sailing;
   const S = st.S, late = stage(st), base = trip.value, pot = potential(st, p, W);
-  const keep = playable(p);
+  const keep = playable(st.S, p);
   if (p.money < 2 && p.hand.length) { const junk = p.hand.find((r) => card(r).spend === 'money' && !keep.has(r) && (card(r).level > 3 || p.hand.length >= S.handLimit)); if (junk) return { type: 'spend', card: junk }; }
   if (p.hand.length >= S.handLimit) { const junk = p.hand.find((r) => card(r).spend === 'money' && !keep.has(r)); if (junk) return { type: 'spend', card: junk }; }
   const options = [];
@@ -390,6 +390,7 @@ function atHome(st, p, W, jitter) {
         const gap = Math.max(0, c.level - p.skills.science - (has(p, 'dip-circle') ? 1 : 0));
         const pending = p.hand.filter((x) => card(x).deck === 'sci').length;
         g = gap === 0 ? Math.max(with_((q) => q.hand.push(r)), (c.fame + setHope(p, c, S)) * (W.scienceCards ?? 1) * 0.35) : (c.fame * W.science) * (gap === 1 ? 0.35 : gap === 2 ? 0.15 : 0.03);
+        if (S.uniqueScience && (playedBefore(S, p, c) || p.hand.some((x) => card(x).id === c.id))) g = 0;
         g *= Math.max(0.2, 1 - pending * 0.22) * (gap === 0 ? 1 : 1 - late);
       }
       return { r, price, g: g + 0.4 - (cash(p.money, W) - cash(p.money - price, W)) };

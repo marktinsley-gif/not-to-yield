@@ -169,6 +169,8 @@ export const extraFor = (st, p, t) => {
   return st.S.terrainExtra[t] ?? 0;
 };
 export const depotAllowed = (d, k) => { const n = MAPS[d].nodes[k]; return !n.start && !n.goal && (!MAPS[d].depots || MAPS[d].depots.includes(k)); };
+/** Has this player already played this science card? Then its copies are only good for spending. */
+export const playedBefore = (S, p, c) => !!S.uniqueScience && p.science.some((r) => card(r).id === c.id);
 export const siteFits = (c, d, k) => !!MAPS[d].nodes[k].site && (!c.map || c.map === d) && (!c.node || c.node === k);
 
 /** Is there somewhere for this player's next crew member? Null, or the reason why not. */
@@ -310,6 +312,7 @@ function place(st, p, a) {
     const c = p.hand.includes(a.card) && card(a.card);
     if (!c || c.deck !== 'sci') no('Choose a science card from your hand.');
     if (!canResearch(p, c)) no(`You need science ${c.level}.`);
+    if (playedBefore(S, p, c)) no('You have already played this science card.');
     if (!siteFits(c, p.trip.dest, p.trip.at)) no('You can’t play that card here.');
   }
   const crew = a.crew ?? 1;

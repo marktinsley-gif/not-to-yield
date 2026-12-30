@@ -32,6 +32,7 @@ export const DEFAULTS = {
   terrainExtra: { clear: 0, blizzard: 1, crevasses: 2, water: 2 },
   campSupplies: 1,
   readingFame: 1,
+  uniqueScience: 1, // 1: a player can't play a science card they have played before; 0: they can
   setFame: 6,
   depotFame: 1,
   // Terrain mix: how many of every 20 tiles are of each kind
@@ -82,7 +83,7 @@ export const EDITABLE = [
   ]],
   ['Fame', [
     ['goals.passage', 'Northwest Passage, 1st to 4th'], ['goals.north', 'North Pole, 1st to 4th'], ['goals.south', 'South Pole, 1st to 4th'],
-    ['readingFame', 'Basic reading'], ['setFame', 'Set of all four sciences'], ['depotFame', 'Using somebody’s depot'],
+    ['uniqueScience', 'Play each science card only once: 1 for yes, 0 for no'], ['readingFame', 'Basic reading'], ['setFame', 'Set of all four sciences'], ['depotFame', 'Using somebody’s depot'],
   ]],
   ['Photographs', [
     ['photoNumbers.near', 'Token on spaces 2 to 5'], ['photoNumbers.middle', 'Token on spaces 6 to 9'], ['photoNumbers.far', 'Token on spaces 10 to 13'],

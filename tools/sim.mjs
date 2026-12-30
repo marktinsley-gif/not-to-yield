@@ -32,13 +32,14 @@ for (let g = 0; g < N; g++) {
   add('win score', f[0]); add('last score', f[3]); add('margin', f[0] - f[1]);
   if (process.env.EACH) console.log('GAME', st.players[0].turns, st.players.map((p) => p.trips).join(), st.players.map((p) => p.fame).join());
   { const f = {}; for (const p of st.players) for (const r of p.reached) f[r.d] = Math.min(f[r.d] ?? 1e9, r.turn); for (const d in f) add('first at ' + d, f[d]); const o = Object.values(f).sort((a, b) => a - b); o.forEach((x, i) => add(`goals reached ${i + 1} by`, x)); }
+  add('sci sets', st.sci.sets ?? 1); add('known on show at end', st.players.reduce((s, p) => s + st.sci.market.filter((r) => p.science.some((x) => x.split('#')[0] === r.split('#')[0])).length, 0) / 4);
   add('ender wins', st.winners.includes(st.ending) ? 1 : 0);
   for (const p of st.players) {
     add('turns', p.turns); add('trips', p.trips); add('goals', Object.keys(p.goals).length); add('fame', p.fame); add('crew', p.crew); add('money left', p.money); add('photos unused', p.photos.length);
     for (const k in p.src) add('src:' + k, p.src[k]);
     for (const k of SKILLS) { add('skill:' + k, p.skills[k]); if (st.winners.includes(p.id)) add('winner skill:' + k, p.skills[k]); }
     for (const k in SPOT_NAMES) add('use:' + k, p.uses[k] ?? 0);
-    add('use:spend', p.uses.spend ?? 0); add('sci cards', p.science.length); add('tech cards', p.tech.length);
+    add('use:spend', p.uses.spend ?? 0); add('sci cards', p.science.length); add('sci repeats', p.science.length - new Set(p.science.map((r) => r.split('#')[0])).size); add('any repeat', p.science.length > new Set(p.science.map((r) => r.split('#')[0])).size ? 1 : 0); add('tech cards', p.tech.length);
     played[p.lean] = (played[p.lean] ?? 0) + 1; if (st.winners.includes(p.id)) wins[p.lean] = (wins[p.lean] ?? 0) + 1 / st.winners.length;
     add('fame of ' + p.lean, p.fame);
     p.reached.forEach((r, i) => { add(`goal ${i + 1} at turn`, r.turn); if (!i) add('first goal ' + r.d, 1); });

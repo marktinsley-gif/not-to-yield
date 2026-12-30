@@ -320,7 +320,7 @@ const tabs = (c, full) => (c.deck === 'sci' ? `<span class="ft" title="${c.group
 const frame = (c) => (c.colour ? ` style="--f:${c.colour}"` : '');
 function mini(r, i) {
   const c = card(r), price = st.S.marketPrices[i];
-  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}"${frame(c)} data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ${c.group}, ${whereText(c)}, ` : ''}${price} money"><span class="pic">${art(c)}${badge(c)}${tabs(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;').replace('Jeannette', 'Jean&shy;nette')}</span><span class="pr"><span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span><span>${icon('money', 16)}${price}</span></span></button>`;
+  return `<button class="mini ${c.deck}${price > mine().money ? ' cant' : ''}"${frame(c)} data-act="card" data-v="${r}" aria-label="${esc(c.name)}, ${c.track && c.level ? `${c.track} ${c.level}, ` : ''}${c.fame ? `${c.fame} fame, ${c.group}, ${whereText(c)}, ` : ''}${done(c) ? 'already played, ' : ''}${price} money"><span class="pic">${art(c)}${badge(c)}${tabs(c)}</span><span class="n">${esc(c.name).replace('Cinemato', 'Cinemato&shy;').replace('Jeannette', 'Jean&shy;nette')}</span><span class="pr">${done(c) ? '<span class="pd">Done</span>' : `<span class="fm">${c.fame ? `${icon('fame', 15)}${c.fame}` : ''}</span>`}<span>${icon('money', 16)}${price}</span></span></button>`;
 }
 function renderAct() {
   const p = mine(), ice = !!p.trip, turn = myTurn() && st.pending.kind === 'turn', el = $('#act');
@@ -504,14 +504,16 @@ function describe(d, k) {
   return `<b>${n.label ? `${n.label}, distance ${n.n}` : `Space ${n.n}`}:</b> ${out.join(', ')}`;
 }
 
+/** A science card I have already played, so a copy is only worth spending. */
+const done = (c) => c.deck === 'sci' && !!mine() && G.playedBefore(st.S, mine(), c);
 function cardHtml(r, o = {}) {
   const c = card(r), tag = o.tag ?? 'button';
   return `<${tag} class="card ${c.deck}${o.full ? ' full' : ''}${o.dim ? ' dim' : ''}"${frame(c)} ${tag === 'button' ? `data-act="${o.act ?? 'card'}" data-v="${r}"` : ''} ${o.pressed !== undefined ? `aria-pressed="${o.pressed}"` : ''} ${o.off ? 'disabled' : ''}>
   <span class="pic">${art(c)}${badge(c)}${tabs(c, o.full)}</span>
-  <span class="bd">${o.full ? '' : `<span class="n">${esc(c.name)}</span>`}${c.deck === 'sci' ? (o.full ? '' : `<span class="k">${whereText(c)}</span>`) : `<span class="k">${c.group}</span>`}${c.fame ? `<span class="fa"><b>${c.fame}</b> fame</span>` : ''}${c.effect ? `<span>${esc(c.effect)}</span>` : ''}${o.full ? `<span class="hist">${esc(c.history)}</span>` : ''}</span>
+  <span class="bd">${o.full ? '' : `<span class="n">${esc(c.name)}</span>`}${c.deck === 'sci' ? (o.full ? '' : `<span class="k">${whereText(c)}</span>`) : `<span class="k">${c.group}</span>`}${done(c) ? '<span class="done">You’ve played this</span>' : c.fame ? `<span class="fa"><b>${c.fame}</b> fame</span>` : ''}${c.effect ? `<span>${esc(c.effect)}</span>` : ''}${o.full ? `<span class="hist">${esc(c.history)}</span>` : ''}</span>
   <span class="f"><span>${o.full ? 'Or spend for ' : ''}${icon(c.spend, 18)} ${{ supply: `${st.S.spendSupply} supply`, money: `${st.S.spendMoney} money`, push: `${st.S.spendPush} push` }[c.spend]}</span>${o.price ? `<span class="cost">${icon('money', 20)}${o.price}</span>` : ''}${o.full && c.credit ? `<small class="cr">${esc(c.credit)}</small>` : ''}</span></${tag}>`;
 }
-const canUse = (p, r) => { const c = card(r); return c.deck === 'tech' ? !p.trip && G.canPlayTech(p, c) : p.trip ? G.canResearch(p, c) && G.siteFits(c, p.trip.dest, p.trip.at) : G.canResearch(p, c); };
+const canUse = (p, r) => { const c = card(r); return c.deck === 'tech' ? !p.trip && G.canPlayTech(p, c) : !G.playedBefore(st.S, p, c) && G.canResearch(p, c) && (!p.trip || G.siteFits(c, p.trip.dest, p.trip.at)); };
 function skillRow(p, k) {
   const v = { navigation: st.S.marchByNavigation, science: [0, 1, 2, 3, 4, 5], publicity: [0, 1, 2, 3, 4, 5].map((n) => `+${n * st.S.sponsorPerPublicity}`) }[k];
   return `<div class="tr ${k}"><span>${icon(k, 20)} ${cap(k)}</span><span class="pips" aria-label="Level ${p.skills[k]}">${v.map((x, i) => `<i class="${i <= p.skills[k] ? 'on' : ''}"><b>${x}</b></i>`).join('')}</span></div>`;
@@ -618,7 +620,7 @@ function drawDialog() {
   if (k === 'workshop') return open('Workshop', `<p>Choose a technology card to play.${p.ship && p.hand.some((r) => card(r).group === 'Ship') ? ` A new ship replaces the ${esc(card(p.ship).name)}.` : ''}</p><div class="hand">${p.hand.filter((r) => card(r).deck === 'tech').map((r) => cardHtml(r, { act: 'one', pressed: D.card === r, off: !G.canPlayTech(p, card(r)), dim: !G.canPlayTech(p, card(r)) })).join('')}</div>`, goBtn('Play it', !!D.card));
   if (k === 'research' && !D.can.length) {
     const sci = p.hand.map(card).filter((c) => c.deck === 'sci'), here = placeName(p.trip.dest, p.trip.at), site = MAPS[p.trip.dest].nodes[p.trip.at].site;
-    const why = !sci.length ? 'You have no science cards in your hand.' : !site ? `Science cards can only be played at a research site, and ${here} isn’t one.` : sci.some((c) => G.siteFits(c, p.trip.dest, p.trip.at)) ? `Your science skill, level ${p.skills.science}, isn’t high enough for the science cards you could play here.` : 'None of your science cards can be played at this place.';
+    const why = !sci.length ? 'You have no science cards in your hand.' : !site ? `Science cards can only be played at a research site, and ${here} isn’t one.` : sci.every(done) ? 'You have already played every science card in your hand.' : sci.some((c) => !done(c) && G.siteFits(c, p.trip.dest, p.trip.at)) ? `Your science skill, level ${p.skills.science}, isn’t high enough for the science cards you could play here.` : sci.some(done) ? 'None of the science cards you haven’t already played can be played at this place.' : 'None of your science cards can be played at this place.';
     return open('Take a basic reading?', `<p>${why}</p><p>You can still use this crew member to take a basic reading, for <b>${S.readingFame} fame</b>.${sci.length ? ' You keep your cards.' : ''}</p>`, goBtn(`Take the reading for ${S.readingFame} fame`));
   }
   if (k === 'research') return open('Research', `<div class="hand">${D.can.map((r) => cardHtml(r, { act: 'one', pressed: D.card === r })).join('')}</div><div class="pick"><button data-act="one" data-v="" aria-pressed="${!D.card}"><b>Take a basic reading instead</b><small>${S.readingFame} fame, and you keep your cards</small></button></div>`, goBtn(D.card ? `Play ${esc(card(D.card).name)}` : 'Take a reading'));
@@ -751,7 +753,7 @@ function numbersDialog() {
   const S = settings();
   open('Change the numbers', `<p>These apply to your next new game. Lists go left to right, with commas.</p>${EDITABLE.map(([h, rows]) => `<h3>${h}</h3><div class="nums">${rows.map(([k, t]) => { const v = getPath(S, k); return `<label><span>${t}</span><input id="n-${k.replace('.', '-')}" data-num="${k}" value="${[v].flat().join(', ')}" inputmode="${Array.isArray(v) ? 'text' : 'numeric'}" class="${k in numbers ? 'ch' : ''}"></label>`; }).join('')}</div>`).join('')}`, '<button class="btn" data-act="resetnums">Put them all back</button><button class="btn main" data-act="savenums">Save</button>');
 }
-const TOP = { cardCopies: [1, 4], startCrew: [1, 12], maxCrew: [1, 14], blockedTiles: [0, 6], goalsToEnd: [1, 3], sharedEnd: [0, 1], photoRule: [0, 1], bestLevels: [0, 3], handLimit: [2, 12] };
+const TOP = { cardCopies: [1, 4], startCrew: [1, 12], maxCrew: [1, 14], blockedTiles: [0, 6], goalsToEnd: [1, 3], sharedEnd: [0, 1], uniqueScience: [0, 1], photoRule: [0, 1], bestLevels: [0, 3], handLimit: [2, 12] };
 function saveNumbers() {
   const next = {};
   for (const el of dlg.querySelectorAll('[data-num]')) {
