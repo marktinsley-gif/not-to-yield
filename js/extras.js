@@ -8,10 +8,13 @@ export function inviteLink(code) { const u = new URL(location.href); u.searchPar
 export function markTable(code) { const u = new URL(location.href); if (code) u.searchParams.set('table', code); else u.searchParams.delete('table'); history.replaceState(null, '', u); }
 export async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } }
 /** Resolves to 'shared', 'copied', 'cancelled' or 'failed'. */
-export async function shareText(text) {
-  if (canShare()) { try { await navigator.share({ text }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'cancelled'; } }
+export async function shareText(text, file) {
+  if (canShare()) { try { await navigator.share(file ? { text, files: [file] } : { text }); return 'shared'; } catch (e) { if (e?.name === 'AbortError') return 'cancelled'; } }
   return (await copyText(text)) ? 'copied' : 'failed';
 }
+
+/** Can this device send a picture straight to another app? */
+export const canSend = (file) => { try { return canShare() && !!file && !!navigator.canShare?.({ files: [file] }); } catch { return false; } };
 
 // ---------- sounds, made in the browser ----------
 let ctx = null, out = null;
@@ -106,4 +109,3 @@ document.addEventListener('click', (e) => {
 }, true);
 document.addEventListener('scroll', placeRing, { passive: true, capture: true });
 window.addEventListener('resize', placeRing);
-export const shareResult = (st) => `${GAME_NAME}: ${st.winners.map((i) => st.players[i].name).join(' and ')} ${st.winners.length > 1 ? 'shared the win' : 'won'}!\n${[...st.players].sort((a, b) => b.fame - a.fame).map((p) => `${p.name}, ${p.fame} fame`).join('\n')}\n${location.origin}${location.pathname}`;

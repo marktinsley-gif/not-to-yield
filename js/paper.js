@@ -13,7 +13,7 @@ const album = (p) => (p.album ?? p.photos).filter((x) => PHOTOS[`${x.d}-${x.k}`]
 const GOAL_ART = { south: ['numbered-flags', '60% 40%'], north: ['greenland-dogs', '50% 12%'], passage: ['gjoa', '50% 50%'] };
 
 /** What the front page leads with depends on how the winner won. */
-function lead(st, esc) {
+export function lead(st, esc) {
   const w = st.winners.map((i) => st.players[i]), p = w[0], name = esc(p.name), next = Math.max(...st.players.filter((q) => !st.winners.includes(q.id)).map((q) => q.fame));
   const got = ['south', 'north', 'passage'].filter((d) => p.goals[d]), first = got.filter((d) => p.goals[d] === 1), best = p.science.map(card).filter((c) => c.art).sort((a, b) => b.fame - a.fame)[0], shot = album(p).at(-1);
   const goalPic = (d) => ({ src: `img/cards/${GOAL_ART[d][0]}.jpg`, at: GOAL_ART[d][1], cap: `On the way to ${the(d)}.` });
