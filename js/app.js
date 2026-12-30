@@ -574,10 +574,10 @@ function renderPrompt() {
 // ---------- dialogs ----------
 const dlg = $('#dlg');
 let D = null; // what the open dialog is choosing
-function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /class="seamap"/.test(body) ? '<button class="btn" data-act="set" data-k="map" data-v="">Back' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
+function open(title, body, foot = '') { dlg.classList.toggle('news', body.startsWith('<div class="paper"')); dlg.innerHTML = `<div class="dl"><h2 id="dlgt">${title}</h2>${body}<div class="foot">${foot}${/^Time to/.test(title) ? '<button class="btn" data-act="close">Not yet' : /class="seamap"/.test(body) ? '<button class="btn" data-act="set" data-k="map" data-v="">Back' : /class="proms ask"/.test(body) ? '<button class="btn" data-act="set" data-k="ask" data-v="">Go back' : /data-map/.test(body) ? '<button class="btn main" data-act="tomap">Choose on the map' : /class="pick march"/.test(body) ? '<button class="btn" data-act="tomap">Look at the map' : `<button class="btn" data-act="close">${/confirm|savenums|savenote/.test(foot) ? 'Cancel' : 'Close'}`}</button></div></div>`; if (!dlg.open) dlg.showModal(); }
 function close() { D = null; if (dlg.open) dlg.close(); }
 dlg.addEventListener('close', () => { if (!dlg.open) { D = null; askNow(); } }); // the event comes late, perhaps after another dialog opened
-dlg.addEventListener('cancel', (e) => { if (D?.map) { e.preventDefault(); D.map = null; drawDialog(); } }); // the phone's back button leaves the map, not the box
+dlg.addEventListener('cancel', (e) => { if (D?.map || D?.ask) { e.preventDefault(); D.map = D.ask = null; drawDialog(); } }); // the phone's back button leaves the map or the question, not the box
 dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
 function toast(t) { open('Not possible', `<p>${esc(t)}</p>`); }
 const goBtn = (label, ok = true) => `<button class="btn main" data-act="confirm" ${ok ? '' : 'disabled'}>${label}</button>`;
@@ -636,6 +636,7 @@ function drawDialog() {
   if (k === 'training') return open('Training', `<p>Costs ${S.trainingCost} of your ${p.money} money.</p>${skillPick(p)}`, goBtn('Train', !!D.skill));
   if (k === 'lecture') return open('Lecture hall', `<p>${S.photoRule === 1 ? 'Each photograph you show earns fame and money. You can keep any for later.' : 'Choose fame or money for each photograph, or keep it for later.'}</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
   if (k === 'sail' && D.map) return sailMap(p);
+  if (k === 'sail' && D.ask) return askPromise();
   if (k === 'sail') {
     const cards = ['north', 'passage', 'south'].map((d) => {
       const w = st.forecast[0][d], n = MAPS[d].nodes[G.goalOf[d]].n, came = st.maps[d].finishers.length, there = st.players.filter((q) => q !== p && q.trip?.dest === d);
@@ -656,7 +657,14 @@ function drawDialog() {
 }
 function promisePick() {
   const d = D.land?.split(':')[0];
-  return `<h3>Make a promise to a backer?</h3><p class="hint">Do it on this voyage and it pays when you come home. You can take one, or none.</p><div class="proms">${st.promises.row.map((id) => { const q = promise[id], no = d && G.promiseNo(st, q, d); return promiseCard(id, { set: true, on: D.promise === id, no, note: recordNote(q, d) }); }).join('')}</div><div class="pick"><button data-act="set" data-k="promise" data-v="" aria-pressed="${!D.promise}"><b>No promise this time</b></button></div>`;
+  return `<h3>Make a promise to a backer?</h3><p class="hint">Do it on this voyage and it pays when you come home. You can take one, or none.</p><div class="proms">${st.promises.row.map((id) => { const q = promise[id], no = d && G.promiseNo(st, q, d); return promiseCard(id, { set: true, on: D.promise === id, no, note: recordNote(q, d) }); }).join('')}</div><div class="pick"><button data-act="set" data-k="promise" data-v="" aria-pressed="${D.promise === ''}"><b>No promise this time</b></button></div>`;
+}
+/** The promises on show that fit this voyage. */
+const fitting = (d) => (st.promises?.row ?? []).filter((id) => !G.promiseNo(st, promise[id], d));
+/** Setting sail with the promises left untouched: they are easy to miss, so ask once. */
+function askPromise() {
+  const d = D.land.split(':')[0], l = fitting(d);
+  open('Sail without a promise?', `<p>You haven’t chosen a promise. ${l.length > 1 ? `These ${l.length} fit` : 'This one fits'} a voyage to the ${MAPS[d].name}. Tap one to take it.</p><div class="proms ask">${l.map((id) => promiseCard(id, { set: true, note: recordNote(promise[id], d) })).join('')}</div>`, goBtn('Sail without one'));
 }
 const WX_ART = {
   fair: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300L7 7M17 17l1.700 1.700M18.700 5.300L17 7M7 17l-1.700 1.700"/>',
@@ -674,7 +682,7 @@ const wxIcon = (w) => `<svg class="ic" aria-hidden="true" width="34" height="34"
 const wxText = (p, d) => { const w = st.forecast[0][d]; if (G.shipIs(p, 'fram') && (w === 'storm' || w === 'ice')) return 'the Fram ignores it'; return { fair: p.supplies >= G.shipCap(st, p) ? 'no room for more supplies' : '1 more supply', calm: 'no change', storm: p.supplies ? 'lose 1 supply' : 'nothing to lose', ice: 'first space costs 1 more' }[w]; };
 function confirm() {
   const d = D, k = d.kind;
-  if (k === 'sail') { const [dest, at] = d.land.split(':'); return act({ type: 'sail', dest, at, ...(d.promise ? { promise: d.promise } : {}) }); }
+  if (k === 'sail') { const [dest, at] = d.land.split(':'); if (d.promise === undefined && !d.ask && fitting(dest).length) { d.ask = true; return drawDialog(); } return act({ type: 'sail', dest, at, ...(d.promise ? { promise: d.promise } : {}) }); }
   const photos = d.photos && Object.fromEntries(Object.entries(d.photos).filter((x) => x[1]));
   if (k === 'home') return act({ type: 'home', ...(d.skill ? { skill: Array(G.levelsDue(st, mine())).fill(d.skill) } : {}), ...(photos ? { photos } : {}) });
   if (k === 'crew') return act({ type: 'place', spot: d.spot, crew: d.n });
@@ -821,7 +829,7 @@ const DO = {
   confirm, spend: (v) => act({ type: 'spend', card: v }), playcard: (v) => act({ type: 'place', spot: card(v).deck === 'tech' ? 'workshop' : 'research', card: v }),
   less: () => { D.n = Math.max(1, D.n - 1); drawDialog(); }, more: () => { D.n = Math.min(D.max, D.n + 1); drawDialog(); },
   mark: (v) => { D.cards = D.cards.includes(v) ? D.cards.filter((r) => r !== v) : [...D.cards, v]; drawDialog(); }, one: (v) => { D.card = v || null; drawDialog(); },
-  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; if (k === 'land' && D.promise && G.promiseNo(st, promise[D.promise], v.split(':')[0])) D.promise = ''; } drawDialog(); },
+  set: (v, b) => { const k = b.dataset.k; if (k === 'speed') { prefs.speed = v; store.set(PKEY, prefs); menu(); return tick(); } if (k === 'sound') { prefs.sound = v === 'on'; store.set(PKEY, prefs); return menu(); } if (k === 'length') { net.table.length = +v; return hostHooks.change(true); } if (k === 'photo') D.photos[b.dataset.i] = v; else { D[k] = v; if (k === 'map') D.look = null; if (k === 'land' && D.promise && G.promiseNo(st, promise[D.promise], v.split(':')[0])) D.promise = undefined; const asked = D.ask; if (k === 'promise') D.ask = null; drawDialog(); if (asked || k === 'ask') $('.proms', dlg)?.previousElementSibling.previousElementSibling.scrollIntoView({ block: 'start' }); return; } drawDialog(); },
   do: (v, b) => go(JSON.parse(b.dataset.a), b.dataset.sure),
 };
 document.addEventListener('click', (e) => {
