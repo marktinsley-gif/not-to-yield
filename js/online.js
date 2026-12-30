@@ -5,7 +5,7 @@
 //
 // For local tests, ?peerserver=host:port points at a private PeerJS server.
 
-export const PROTOCOL = 4; // raise this whenever the rules, the maps or these messages change
+export const PROTOCOL = 5; // raise this whenever the rules, the maps or these messages change
 const PREFIX = 'not-to-yield-table-';
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BEAT_MS = 4000; // both ends say "still here" this often: a page that dies sends no goodbye

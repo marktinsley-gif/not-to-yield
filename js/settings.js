@@ -7,6 +7,7 @@ export const GAME_SUBTITLE = 'An Age of Polar Exploration';
 export const DEFAULTS = {
   // Starting position
   startMoney: 5,
+  seatMoney: [0, 1, 2, 3], // extra starting money for whoever goes first, second, third and fourth, to make up for the turn order
   startSupplies: 2,
   startCrew: 4,
   startShip: 4,
@@ -63,7 +64,7 @@ export const DEFAULTS = {
 /** What the Numbers screen shows: [heading, [[path, label], ...]]. */
 export const EDITABLE = [
   ['Starting position', [
-    ['startMoney', 'Money'], ['startSupplies', 'Supplies'], ['startCrew', 'Crew, with the captain'], ['startShip', 'Supplies the first ship holds'],
+    ['startMoney', 'Money'], ['seatMoney', 'Extra money, first player to fourth'], ['startSupplies', 'Supplies'], ['startCrew', 'Crew, with the captain'], ['startShip', 'Supplies the first ship holds'],
     ['maxCrew', 'Most crew you can have'], ['handLimit', 'Hand limit'], ['cardCopies', 'Copies of each card at the start'],
   ]],
   ['Spots at home', [

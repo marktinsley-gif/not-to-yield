@@ -84,6 +84,7 @@ export function createGame({ seed, players, settings }) {
   st.ice = Object.fromEntries(ICE_SPOTS.map((k) => [k, []]));
   st.turn = nextInt(rng, players.length);
   st.first = st.turn;
+  for (const p of st.players) p.money += S.seatMoney?.[(p.id - st.first + st.players.length) % st.players.length] ?? 0;
   st.pending = { player: st.turn, kind: 'turn' };
   log(st, null, `${st.players[st.turn].name} goes first.`);
   return st;
