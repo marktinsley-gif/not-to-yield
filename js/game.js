@@ -155,7 +155,7 @@ export const held = (p, table) => p.tech.filter((r) => table[card(r).id]);
 export const marchExtra = (p) => count(p, 'greenland-dogs');
 export const firstExtra = (st, p, d) => power(p, 'firstMarch') + count(p, 'skis') + (shipIs(p, 'roosevelt') && d === 'north' ? 2 : 0);
 export const campGain = (st, p) => st.S.campSupplies + 2 * count(p, 'snow-houses') + (shipIs(p, 'belgica') ? 2 : 0);
-export const freeStart = (p) => 2 * count(p, 'primus-stove');
+export const freeStart = (p) => 2 * count(p, 'primus-stove') + power(p, 'freeSpaces');
 export const shipIs = (p, id) => !!p.ship && card(p.ship).id === id;
 export const shipCap = (st, p) => (p.ship ? SHIP_HOLDS[card(p.ship).id] : st.S.startShip) + power(p, 'hold');
 function supply(st, p, n) { const was = p.supplies; p.supplies = Math.max(0, Math.min(shipCap(st, p), p.supplies + n)); return p.supplies - was; }
