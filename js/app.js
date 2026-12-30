@@ -553,8 +553,7 @@ function chooseSpot(k) {
   else if (k === 'lecture') D = { kind: k, photos: Object.fromEntries(p.photos.map((_, i) => [i, 'fame'])) };
   else if (k === 'research') {
     const can = p.hand.filter((r) => card(r).deck === 'sci' && canUse(p, r));
-    if (!can.length) return act({ type: 'place', spot: k });
-    D = { kind: k, card: can[0], can };
+    D = { kind: k, card: can[0] ?? null, can };
   } else if ((k === 'oddjobs' || k === 'camp') && S.manyCrew && p.free > 1) {
     const max = k === 'camp' && !G.count(p, 'theatre-on-the-ice') ? Math.min(p.free, Math.max(1, Math.ceil((G.shipCap(st, p) - p.supplies) / G.campGain(st, p)))) : p.free;
     if (max < 2) return act({ type: 'place', spot: k });
@@ -579,6 +578,11 @@ function drawDialog() {
     return open(G.SPOT_NAMES[k], `<p>Choose 1${max > 1 ? ` or ${max}` : ''}. You have ${p.money} money.</p><div class="hand">${m.map((r, i) => cardHtml(r, { act: 'mark', pressed: D.cards.includes(r), price: S.marketPrices[i], off: !D.cards.includes(r) && (D.cards.length >= max || cost + S.marketPrices[i] > p.money) })).join('')}</div>`, goBtn(D.cards.length ? `Buy for ${cost}` : 'Buy', D.cards.length > 0));
   }
   if (k === 'workshop') return open('Workshop', `<p>Choose a technology card to play.${p.ship && p.hand.some((r) => card(r).group === 'Ship') ? ` A new ship replaces the ${esc(card(p.ship).name)}.` : ''}</p><div class="hand">${p.hand.filter((r) => card(r).deck === 'tech').map((r) => cardHtml(r, { act: 'one', pressed: D.card === r, off: !G.canPlayTech(p, card(r)), dim: !G.canPlayTech(p, card(r)) })).join('')}</div>`, goBtn('Play it', !!D.card));
+  if (k === 'research' && !D.can.length) {
+    const sci = p.hand.map(card).filter((c) => c.deck === 'sci'), here = placeName(p.trip.dest, p.trip.at), site = MAPS[p.trip.dest].nodes[p.trip.at].site;
+    const why = !sci.length ? 'You have no science cards in your hand.' : !site ? `Science cards can only be played at a research site, and ${here} isn’t one.` : sci.some((c) => G.siteFits(c, p.trip.dest, p.trip.at)) ? `Your science skill, level ${p.skills.science}, isn’t high enough for the science cards you could play here.` : 'None of your science cards can be played at this place.';
+    return open('Take a basic reading?', `<p>${why}</p><p>You can still use this crew member to take a basic reading, for <b>${S.readingFame} fame</b>.${sci.length ? ' You keep your cards.' : ''}</p>`, goBtn(`Take the reading for ${S.readingFame} fame`));
+  }
   if (k === 'research') return open('Research', `<div class="hand">${D.can.map((r) => cardHtml(r, { act: 'one', pressed: D.card === r })).join('')}</div><div class="pick"><button data-act="one" data-v="" aria-pressed="${!D.card}"><b>Take a basic reading instead</b><small>${S.readingFame} fame, and you keep your cards</small></button></div>`, goBtn(D.card ? `Play ${esc(card(D.card).name)}` : 'Take a reading'));
   if (k === 'training') return open('Training', `<p>Costs ${S.trainingCost} of your ${p.money} money.</p>${skillPick(p)}`, goBtn('Train', !!D.skill));
   if (k === 'lecture') return open('Lecture hall', `<p>${S.photoRule === 1 ? 'Each photograph you show earns fame and money. You can keep any for later.' : 'Choose fame or money for each photograph, or keep it for later.'}</p>${photoRows(p)}`, goBtn('Give the lecture', Object.values(D.photos).some(Boolean)));
