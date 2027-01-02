@@ -63,6 +63,8 @@ const CREDITS = 'Most card pictures were made with AI. The ones worked up from e
 const page = (body) => { document.body.dataset.screen = 'start'; document.title = GAME_NAME; $('#app').innerHTML = `<div class="start"><header><h1>${GAME_NAME}</h1><p>${GAME_SUBTITLE}</p></header><div class="setup">${body}</div></div>`; };
 const openHosted = () => { const h = store.get(HKEY); return h?.table?.code && Date.now() - h.at < 86400000 ? h : null; };
 const invited = () => { const c = normalCode(new URLSearchParams(location.search).get('table')); return c && canPlayOnline() && openHosted()?.table.code !== c ? c : null; };
+/** The way to Mark's other games, on the start page and with the final scores. It opens in a new tab. */
+const MORE_GAMES = '<a class="more-games" href="https://marktinsley-gif.github.io/board-games.html" target="_blank" rel="noopener"><b>Like this? Play my other games</b><span>More from Mark, who made Not to Yield <span aria-hidden="true">↗</span></span></a>';
 /** The title screen: your name, then how to play. Choosing an explorer comes next, on a screen of its own. */
 function startScreen(problem = '') {
   clearTimeout(timer); st = null; X.stopTour(); X.keepAwake(false);
@@ -73,7 +75,7 @@ function startScreen(problem = '') {
   $('#app').innerHTML = `<div class="start title"><header><h1>${GAME_NAME}</h1><p>${GAME_SUBTITLE}</p></header><div class="panel">${problem ? `<p class="warn" role="alert">${problem}</p>` : ''}
   ${code ? '<h2>You’re invited to play</h2>' : ''}${nameBox()}
   ${code ? `${btn('choosejoin', 'Join the table', true)}${btn('notable', 'Go to the start page')}` : `${carry}${online ? btn('choosefriends', 'Play with friends', !carry) : ''}${btn('choosebots', 'Play against the computer', !carry && !online)}`}
-  <nav class="links"><button data-act="help">How to play</button><button data-act="past">Past games</button>${X.installed() ? '' : '<button data-act="install">Install</button>'}<button data-act="about">About</button>${changed ? `<button data-act="numbers">${pl(changed, 'number')} changed</button>` : ''}</nav></div></div>`;
+  <nav class="links"><button data-act="help">How to play</button><button data-act="past">Past games</button>${X.installed() ? '' : '<button data-act="install">Install</button>'}<button data-act="about">About</button>${changed ? `<button data-act="numbers">${pl(changed, 'number')} changed</button>` : ''}</nav>${MORE_GAMES}</div></div>`;
 }
 let mode = null; // what the explorer screen leads to
 function choose(m, back) {
@@ -759,6 +761,7 @@ function results() {
   const extra = [['Turns taken', (p) => p.turns], ['Expeditions', (p) => p.trips], ['Goals reached', (p) => Object.keys(p.goals).length], ['Crew', (p) => p.crew], ['Money left', (p) => p.money]];
   const N = newspaper(st, esc);
   open(N.head, `${N.body}${chart()}<details><summary>All the figures</summary>${fameTable(st.players, extra)}</details><div class="row"><button class="btn" data-act="shareresult">Share the result</button><button class="btn" data-act="feedback">Give feedback</button></div>`, guest() ? '' : `<button class="btn main" data-act="${host() ? 'rematch' : 'again'}">${host() ? 'Play again' : 'New game'}</button>`);
+  $('#dlg .dl').insertAdjacentHTML('beforeend', MORE_GAMES); // below New game
   dlg.scrollTop = 0;
 }
 /** Keeps a finished game in the list of past games. */

@@ -300,3 +300,6 @@ dialog.news{background:#efe5cd;width:min(760px,calc(100vw - 20px))}.news .foot{b
 .flick{display:flex;align-items:center;justify-content:space-between;gap:10px;width:min(100%,380px);justify-self:center}.flick p{text-align:center;font-size:14.5px;line-height:1.25}.flick p b{display:block;font-size:17px}.flick .btn{width:56px;min-height:46px;font-size:30px;line-height:.8;padding:0 0 5px}
 .strip{display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;outline-offset:3px}.strip::-webkit-scrollbar{display:none}
 .slide{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:grid;gap:9px;align-content:start;padding:2px}.slide .tip:empty{display:none}.tools{display:contents}
+/* the way to Mark's other games: on the start page and with the final scores */
+.more-games{display:grid;gap:3px;text-align:center;color:inherit;text-decoration:none;border-top:1px solid color-mix(in srgb,currentColor 35%,transparent);margin-top:12px;padding:16px 8px 6px}
+.more-games b{font:700 24px/1.1 'Barlow Condensed',sans-serif;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}.more-games>span{font-size:15px;opacity:.85}
