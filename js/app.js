@@ -14,6 +14,7 @@ import { EXPLORER_INFO } from './explorers.js';
 import { POWER_TEXT, powerReady } from './powers.js';
 import { HostTable, joinRoom, makeCode, normalCode, randomId, cleanName, canPlayOnline, cleanAction, revealed, PROTOCOL } from './online.js';
 import { installUpdates } from './update.js';
+import { countStart, countEnd } from './count.js';
 import { rulesHtml } from './rules.js';
 import { promise, SIZES, progress } from './promises.js';
 
@@ -154,7 +155,7 @@ function deal() {
   st = G.createGame({ seed, players: t.seats.map((s, i) => ({ name: s.who, real: s.kind === 'bot' ? '' : s.name, who: s.who, color: COLORS[i], bot: s.kind === 'bot', lean: s.lean })), settings: { ...settings(), turnLimit: t.length, powers: t.powers ? 1 : 0 } });
   t.started = true; t.gid = randomId(); t.n = 0; st.id = t.gid;
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
-  save(); publish(); begin();
+  save(); publish(); begin(); countNew();
 }
 /** Back to the lobby with the same friends, for another game. */
 function rematch() {
@@ -230,8 +231,12 @@ function newGame() {
   const players = [{ name: prefs.who, real: prefs.name, color: 'red' }, ...[1, 2, 3].map((i) => ({ name: pick(), color: COLORS[i], bot: true, lean: leans[(seed + i) % leans.length] }))];
   net = null; st = G.createGame({ seed, players, settings: { ...settings(), powers: prefs.powers ? 1 : 0 } }); st.id = randomId();
   me = 0; undo = []; notes = []; ended = false; view = 'act'; tab = 'south'; picked = null; heard = null;
-  begin();
+  begin(); countNew();
 }
+/** Adds the game just begun to the count of games played (js/count.js), and once it is over, that it was finished. */
+let countedEnd = null;
+function countNew() { const people = st.players.filter((p) => !p.bot).length; countStart(people, st.players.length - people, st.S.turnLimit ? `${st.S.turnLimit}-turns-each` : 'full-game'); }
+function countOver() { if (guest() || countedEnd === st.id) return; countedEnd = st.id; countEnd(); } // a last move taken back and made again is still one game
 function begin() { save(); taken = mine().photos.length; botRng = createRng(`${st.seed ?? 0}-${st.turnNo}`); document.body.dataset.screen = 'game'; followMe(); shell(); render(); scrollTo(0, 0); noise(); tick(); if (st.over) results(); else if (!prefs.toured) tour(); else { asked = null; if (marching() && (st.pending.facing || st.pending.moved)) marchPop(null); else askNow(); } }
 /** Games begun before explorers and players had separate names. */
 function ownNames(s) { for (const p of s.players) if (p.real === undefined) { p.real = ''; if (!p.bot && p.who && p.who !== p.name) { p.real = p.name; p.name = p.who; } } return s; }
@@ -248,7 +253,7 @@ function follow(before) {
   const was = before.players[me], now = mine(), wasMarch = before.pending.kind === 'march' && before.pending.player === me, isMarch = st.pending.kind === 'march' && st.pending.player === me;
   if (was.trips !== now.trips || !!was.trip !== !!now.trip) { followMe(); view = iceView(); } else if (isMarch && !wasMarch) { followMe(); view = 'map'; } else if (wasMarch && !isMarch) view = iceView();
 }
-function after(moved = true) { if (moved) picked = null; save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); askNow(); tick(); if (st.over && !ended) { ended = true; keepResult(); if (!X.touring()) results(); } }
+function after(moved = true) { if (moved) picked = null; save(); if (host()) publish(); render(); if (view === 'map' && moved) centre(); noise(); newPhoto(); marchNews(); askNow(); tick(); if (st.over && !ended) { ended = true; countOver(); keepResult(); if (!X.touring()) results(); } }
 /** Sounds, and a sign that it's your turn. */
 function noise() {
   const n = st.logN ?? 0, mineNow = myTurn() && !st.over, lines = heard !== null && n > heard && n - heard < 20 ? st.log.slice(heard - n) : [];
